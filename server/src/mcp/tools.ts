@@ -8,6 +8,7 @@ import { extname } from 'node:path';
 import { pool } from '../db.js';
 import { getStorage, storageKeyFromUrl } from '../storage/index.js';
 import { renderLocalSlice } from '../export/local.js';
+import { resolveSliceAsset } from '../export/sliceAsset.js';
 
 // ---------- 工具结果类型（MCP content blocks） ----------
 
@@ -212,6 +213,18 @@ function specOf(n: NodeRow) {
   }
   spec.css = cssForNode(n);
   return spec;
+}
+
+/** 图层规格附带已导出的切图 URL，AI 无需再猜图标资源是否存在。 */
+async function specWithAssets(fileId: string, nodeId: string, spec: Record<string, unknown>) {
+  const { rows } = await pool.query<{
+    id: string; url: string; format: string; scale: number; source: string; name: string | null;
+  }>(
+    `SELECT id, url, format, scale, source, name FROM assets
+     WHERE file_id = $1 AND node_id = $2 ORDER BY created_at DESC LIMIT 8`,
+    [fileId, nodeId]
+  );
+  return json({ ...spec, assets: rows });
 }
 
 /** 紧凑图层树（省略填充细节，只保留结构 + 几何 + 名称，用于理解布局）。根 = parent_id 为 NULL 或画板自身 node_id 的图层 */
@@ -462,7 +475,7 @@ export const TOOLS: McpTool[] = [
       const nodeName = typeof args.nodeName === 'string' ? args.nodeName.trim() : '';
       if (nodeId) {
         const n = rows.find((r) => r.node_id === nodeId);
-        return n ? json(specOf(n)) : text(`图层不存在: ${nodeId}`, true);
+        return n ? await specWithAssets(meta.file_id, nodeId, specOf(n)) : text(`图层不存在: ${nodeId}`, true);
       }
       if (nodeName) {
         const kw = nodeName.toLowerCase();
@@ -474,7 +487,7 @@ export const TOOLS: McpTool[] = [
             matches: hits.map((h) => ({ id: h.node_id, name: h.name, type: h.type })),
           });
         }
-        return json(specOf(hits[0]));
+        return await specWithAssets(meta.file_id, hits[0].node_id, specOf(hits[0]));
       }
       return text('请提供 nodeId 或 nodeName', true);
     },
@@ -519,6 +532,57 @@ export const TOOLS: McpTool[] = [
         return sliceImage(frameId, args.nodeId, scale);
       }
       return frameThumbImage(frameId);
+    },
+  },
+  {
+    name: 'get_assets',
+    description:
+      '获取设计稿图层的真实切图 URL（图标/插图/Logo 必须用它）：优先复用已导出的切图，' +
+      '缺失时按 Figma 导出预设、整板位图或 Figma REST 生成。返回的 url 可下载保存到项目资源目录后在代码中引用；' +
+      '禁止用图标库或手绘近似替代。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        frameId: str('画板 id，来自 list_frames'),
+        nodeId: str('图层 id，来自 get_frame_tree 或 get_node'),
+        format: str('可选：PNG / SVG / JPG / PDF，默认 PNG'),
+        scale: num('可选：切图倍率 0.5-4，默认 2'),
+      },
+      required: ['frameId', 'nodeId'],
+    },
+    async run(args, ctx) {
+      const frameId = need(args.frameId, 'frameId');
+      const nodeId = need(args.nodeId, 'nodeId');
+      const fm = (
+        await pool.query<{ file_id: string }>('SELECT file_id FROM frames WHERE id = $1', [frameId])
+      ).rows[0];
+      if (!fm) return text(`画板不存在: ${frameId}`, true);
+      await assertScope(fm.file_id, ctx);
+      const n = (
+        await pool.query<{ name: string | null }>(
+          'SELECT name FROM nodes WHERE file_id = $1 AND frame_id = $2 AND node_id = $3 LIMIT 1',
+          [fm.file_id, frameId, nodeId]
+        )
+      ).rows[0];
+      if (!n) return text(`图层不存在于该画板: ${nodeId}`, true);
+      const format = typeof args.format === 'string' ? args.format.toUpperCase() : 'PNG';
+      const scale = Number(args.scale) || 2;
+      try {
+        const asset = await resolveSliceAsset(fm.file_id, nodeId, format, scale, n.name ?? undefined);
+        const base = (n.name ?? nodeId).replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'asset';
+        return json({
+          url: asset.url,
+          fileName: `${base}.${format.toLowerCase()}`,
+          format: asset.format,
+          scale: asset.scale,
+          source: asset.source ?? null,
+          size: asset.size ?? null,
+          node: { id: nodeId, name: n.name },
+          note: '下载 url 保存到项目资源目录（如 src/assets/），代码中引用该文件；不要改用图标库。',
+        });
+      } catch (err) {
+        return text(err instanceof Error ? err.message : String(err), true);
+      }
     },
   },
 ];
