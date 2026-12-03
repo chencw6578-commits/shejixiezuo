@@ -496,7 +496,8 @@ export const TOOLS: McpTool[] = [
   {
     name: 'get_image',
     description:
-      '获取设计图：不带 nodeId 返回整块画板缩略图（可直接看设计）；带 nodeId 返回该图层的切图 PNG（scale 默认 2，最大 4）。多模态模型可借此「看到」设计稿。',
+      '获取设计图用于视觉参考：不带 nodeId 返回整块画板缩略图；带 nodeId 返回该图层的切图 PNG（scale 默认 2，最大 4）。' +
+      '注意：本工具返回的是内联图像，仅供模型查看；要在代码里引用图标/插图，请改用 get_assets 获取可落盘的切图 URL。',
     inputSchema: {
       type: 'object',
       properties: {

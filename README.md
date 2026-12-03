@@ -154,7 +154,7 @@ figma-plugin/           Figma 插件：导出节点 JSON 与切图，用团队�
 }
 ```
 
-**典型 AI 对话**：「用 designhub 的 list_projects 拿到项目 → list_frames 找到『首页（浅色）』画板 → get_frame_tree 看布局 → get_node 取『登录按钮』的 CSS → get_image 看一眼设计图」→ 直接生成还原代码。
+**典型 AI 对话**：「用 designhub 的 list_projects 拿到项目 → list_frames 找到『首页（浅色）』画板 → get_frame_tree 看布局 → get_node 取『登录按钮』的 CSS → get_image 看一眼设计图 → get_assets 取图标/插图切图，保存到项目资源目录后在代码里引用（禁止用图标库替代）」→ 直接生成还原代码。
 
 ## 分期（按代码实际状态，2026-11-15 核对）
 

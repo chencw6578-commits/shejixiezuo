@@ -54,7 +54,10 @@ export async function handleRpcMessage(
         instructions:
           '设计协作平台的 MCP 服务：先用 list_projects → list_files → list_frames 定位画板，' +
           '再通过 get_frame_tree 理解布局、get_node 获取图层规格与 CSS、get_design_tokens 提取设计规范、' +
-          'get_image 直接查看设计图。',
+          'get_image 查看设计图整体效果。' +
+          '重要：实现图标、插图、Logo 等非文本视觉元素时，必须引用设计稿里的真实切图——' +
+          '先用 get_frame_tree 找到对应图层，再用 get_assets 获取可落盘的切图 URL，' +
+          '保存到项目资源目录后在代码中引用；禁止用图标库或手绘近似替代。',
       });
     case 'notifications/initialized':
     case 'notifications/cancelled':
