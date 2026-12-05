@@ -15,6 +15,7 @@
 import zlib from 'node:zlib';
 import { pool } from '../db.js';
 import { getStorage, storageKeyFromUrl } from '../storage/index.js';
+import { applyOccluderMask, loadOccluders } from './occlusion.js';
 import type { CropBounds } from './preset.js';
 
 export interface CropSlice {
@@ -22,6 +23,8 @@ export interface CropSlice {
   contentType: string;
   ext: string;
   source: 'crop';
+  /** 被上层图层遮挡而置透明的统计；无遮挡时为 {rects:0,pixels:0}。 */
+  occluded?: { rects: number; pixels: number };
 }
 
 // ---------- PNG 最小实现（8bit、非隔行；纯 Node，无原生依赖） ----------
@@ -440,6 +443,10 @@ export async function cropSliceFromBoard(
   const boardScale = dec.width / frame.width;
   if (!(boardScale > 0) || !Number.isFinite(boardScale)) return null;
 
+  // 整板合成图里压在目标上方的兄弟图层（Tab 栏 / 状态栏等）不属于目标切图。
+  // nodeId 必须是「实际裁剪的目标」：单张导出上层可能把点击的内部子路径解析到带预设的父级。
+  const masks = await loadOccluders(fileId, frameId, nodeId, b);
+
   const W = Math.max(1, Math.round(b.width * scale));
   const H = Math.max(1, Math.round(b.height * scale));
   const sx0 = b.x * boardScale;
@@ -482,6 +489,8 @@ export async function cropSliceFromBoard(
       }
     }
   }
+  const maskedPixels = applyOccluderMask(out, W, H, b, scale, masks);
+  const occluded = { rects: masks.length, pixels: maskedPixels };
   const png = encodePng(W, H, out);
 
   if (format === 'SVG') {
@@ -489,10 +498,10 @@ export async function cropSliceFromBoard(
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
       `<image width="${W}" height="${H}" href="data:image/png;base64,${png.toString('base64')}"/></svg>`;
-    return { buf: Buffer.from(svg), contentType: 'image/svg+xml', ext: 'svg', source: 'crop' };
+    return { buf: Buffer.from(svg), contentType: 'image/svg+xml', ext: 'svg', source: 'crop', occluded };
   }
   // PNG / JPG 都交付 PNG 位图（无 JPEG 编码器，沿用原有行为）
-  return { buf: png, contentType: 'image/png', ext: 'png', source: 'crop' };
+  return { buf: png, contentType: 'image/png', ext: 'png', source: 'crop', occluded };
 }
 
 /**

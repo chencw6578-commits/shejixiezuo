@@ -187,7 +187,9 @@ assetsRouter.post('/export', requirePrivateAccess('file', (req) => req.body?.fil
   //    裁剪框用解析出的目标包围盒（有 Figma 标记时即标记图层的完整边界），
   //    而不是用户点中的内部子路径 bbox，避免把四角/描边切掉。
   if (localOnly && format !== 'PDF') {
-    const cropped = await cropSliceFromBoard(fileId, node.frame_id, nodeId, format, s, target?.bounds);
+    const cropped = await cropSliceFromBoard(
+      fileId, node.frame_id, target?.nodeId ?? nodeId, format, s, target?.bounds
+    );
     if (cropped && usableSlice(cropped.buf)) {
       const storage = await getStorage();
       const key = `assets/${fileId}/${Date.now()}-${safeName(name ?? nodeId)}${s !== 1 ? `@${s}x` : ''}.${cropped.ext}`;
@@ -197,7 +199,10 @@ assetsRouter.post('/export', requirePrivateAccess('file', (req) => req.body?.fil
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'crop') RETURNING id, url, format, scale, created_at`,
         [fileId, node.frame_id, nodeId, name ?? nodeId, format, s, url]
       );
-      return res.json({ ...rows[0], size: cropped.buf.length, source: 'crop', resolvedFrom });
+      return res.json({
+        ...rows[0], size: cropped.buf.length, source: 'crop', resolvedFrom,
+        occluded: cropped.occluded ?? { rects: 0, pixels: 0 },
+      });
     }
   }
 
@@ -323,6 +328,7 @@ assetsRouter.post('/export-zip', requirePrivateAccess('file', (req) => req.body?
   const zip = new JSZip();
   const usedNames = new Map<string, number>();
   const failures: string[] = [];
+  let occludedSlices = 0;
   const localOnly = isLocalFile(file.source, file.figma_key);
 
   const addToZip = (t: ZipTask, buf: Buffer, ext: string) => {
@@ -386,8 +392,13 @@ assetsRouter.post('/export-zip', requirePrivateAccess('file', (req) => req.body?
       }
     }
     if (localOnly && t.format !== 'PDF') {
-      const cropped = await cropSliceFromBoard(fileId, frameId, t.nodeId, t.format, t.scale, target?.bounds);
-      if (cropped && usableSlice(cropped.buf)) resolved.set(i, { buf: cropped.buf, ext: cropped.ext });
+      const cropped = await cropSliceFromBoard(
+        fileId, frameId, target?.nodeId ?? t.nodeId, t.format, t.scale, target?.bounds
+      );
+      if (cropped && usableSlice(cropped.buf)) {
+        resolved.set(i, { buf: cropped.buf, ext: cropped.ext });
+        if ((cropped.occluded?.pixels ?? 0) > 0) occludedSlices++;
+      }
     }
   }
   const rest: ZipTask[] = [];
@@ -433,6 +444,7 @@ assetsRouter.post('/export-zip', requirePrivateAccess('file', (req) => req.body?
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${zipName}`);
     res.setHeader('X-Slice-Failures', String(failures.length));
+    res.setHeader('X-Occluded-Slices', String(occludedSlices));
     return res.send(buf);
   }
 
