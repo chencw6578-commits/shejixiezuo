@@ -133,7 +133,7 @@ function readableError(err: unknown, fallback: string): string {
   return nativeRuntime.test(raw) ? fallback : raw;
 }
 
-const MIN_ZOOM = 0.1;
+const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 4;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 // 画布布局常量（世界坐标）：组线框内边距与空编组尺寸
@@ -1914,7 +1914,7 @@ export default function ProjectCanvasPage() {
     }
   }, [frames.length, projectId, fit]);
 
-  // 滚轮 / Cmd(Ctrl)+滚轮 缩放（以光标为锚点，范围 10%–400%）
+  // 滚轮 / Cmd(Ctrl)+滚轮 缩放（以光标为锚点，范围 2%–400%）
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
