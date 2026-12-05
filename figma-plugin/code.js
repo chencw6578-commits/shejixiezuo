@@ -3,8 +3,8 @@
  * 沙箱里没有 DOM / fetch：网络请求全部由 ui.html 的 iframe 发出；
  * 这里只负责读画板、导出 JSON、按倍率导出 PNG（base64）与读写 clientStorage 偏好。
  */
-const PLUGIN_VERSION = '1.9.0';
-const BUILD_DATE = '2026-11-20';
+const PLUGIN_VERSION = '1.9.1';
+const BUILD_DATE = '2026-12-05';
 const SCHEMA_VERSION = 1;
 const PREFS_KEY = 'designhub-plugin-prefs';
 // 令牌单独存一份：偏好整包写入失败时（老版本字段不兼容等），令牌仍能被记住，
@@ -364,20 +364,62 @@ function hasImageFill(node, depth) {
   return false;
 }
 
-/** 收集画板内带 Figma Export 标记的图层（与网站端「切图」概念一致，跳过画板自身） */
-function collectSliceNodes(root, max) {
-  const found = [];
+// #region slice-candidates-pure (tools/test-slice-candidates.cjs 直接提取本段执行)
+/** 图层自身 fills 是否含可见 IMAGE 填充（只看自身，不递归子树——避免把整组误判成位图） */
+function hasOwnImageFill(node) {
+  try {
+    const fills = node.fills;
+    return Array.isArray(fills) && fills.some(function (f) { return f && f.type === 'IMAGE'; });
+  } catch (err) {
+    return false;
+  }
+}
+
+/**
+ * 收集画板内需要真切图的图层（跳过画板自身）：
+ *  ① 带 Figma Export 标记的图层（原有口径，与网站端「切图」一致）；
+ *  ② 自身含 IMAGE 填充、但没打 Export 标记的图层——这类图层本质是位图，
+ *     不导真切图就只能走整板裁剪，会把压在上层的兄弟图层一起裁进来。
+ * Export 标记图层优先占额度；图片填充图层用剩余额度，超出写 warning 不静默丢。
+ * 同一 node.id 只导一次；遍历深度受 maxDepth 限制。
+ */
+function collectSliceNodes(root, max, maxDepth, warnings) {
+  const marked = [];
+  const imageFilled = [];
+  const seen = new Set();
   (function walk(node, depth) {
-    if (found.length >= max || depth > MAX_WALK_DEPTH) return;
-    if (node !== root && Array.isArray(node.exportSettings) && node.exportSettings.length) {
-      found.push(node);
+    if (depth > maxDepth) return;
+    if (node !== root && node && node.id) {
+      const hasMark = Array.isArray(node.exportSettings) && node.exportSettings.length > 0;
+      if (hasMark) {
+        if (!seen.has(node.id)) { seen.add(node.id); marked.push(node); }
+      } else if (hasOwnImageFill(node) && !seen.has(node.id)) {
+        // 先暂存，最后按剩余额度补齐；这样 Export 标记图层不会被先遇到的位图挤掉
+        seen.add(node.id);
+        imageFilled.push(node);
+      }
     }
-    if ('children' in node && Array.isArray(node.children)) {
+    if (node && 'children' in node && Array.isArray(node.children)) {
       for (let i = 0; i < node.children.length; i++) walk(node.children[i], depth + 1);
     }
   })(root, 0);
-  return found;
+
+  const keptMarked = marked.slice(0, max);
+  const room = Math.max(0, max - keptMarked.length);
+  const picked = imageFilled.slice(0, room);
+  if (Array.isArray(warnings)) {
+    if (marked.length > max) {
+      warnings.push('带 Export 标记的图层有 ' + marked.length + ' 个，超过单板上限 ' + max +
+        '，已跳过 ' + (marked.length - max) + ' 个');
+    }
+    if (imageFilled.length > room) {
+      warnings.push('图片填充图层有 ' + imageFilled.length + ' 个，剩余额度 ' + room +
+        ' 张，已跳过 ' + (imageFilled.length - room) + ' 张（Export 标记图层优先）');
+    }
+  }
+  return keptMarked.concat(picked);
 }
+// #endregion slice-candidates-pure
 
 /** 单张切图分片回传：复用 image-chunk 通道，bufferKey = 请求id:slice:序号，UI 按此拼装。
  * 注意 requestId 传 ask 的请求 id（分片期间 UI 靠它重置「无响应」计时），bufferKey 单独携带 */
@@ -427,8 +469,8 @@ async function sendStringChunks(ctx, bufferKey, str) {
  * 网站端任意倍率导出时优先从 4x 源降采样 / 直接复用矢量，不再放大 1x 位图。
  */
 async function exportSlices(rootNode, ctx, timings) {
-  const nodes = collectSliceNodes(rootNode, MAX_SLICES_PER_BOARD);
   const warnings = [];
+  const nodes = collectSliceNodes(rootNode, MAX_SLICES_PER_BOARD, MAX_WALK_DEPTH, warnings);
   const slices = [];
   // v1.5.7：某张矢量 SVG 一旦导出超时，本次导出后续图层就不再尝试 SVG（PNG@4x 照常），
   // 避免每个矢量都等满超时、把整板拖成几分钟。
@@ -437,7 +479,8 @@ async function exportSlices(rootNode, ctx, timings) {
     const n = nodes[i];
     checkGen(ctx);
     const label = '逐图层切图 ' + (i + 1) + '/' + nodes.length + '：「' + n.name + '」';
-    const vector = !hasImageFill(n, MAX_WALK_DEPTH);
+    // 自身有 IMAGE 填充即按位图处理（只导 PNG@4x）；避免子节点恰好无位图时被误导成 SVG
+    const vector = !hasOwnImageFill(n) && !hasImageFill(n, MAX_WALK_DEPTH);
     const wanted = vector && !svgDisabled
       ? [['PNG', 4], ['SVG', 1]]
       : [['PNG', 4]];
@@ -476,7 +519,7 @@ async function exportSlices(rootNode, ctx, timings) {
       await nextTask();
     }
   }
-  if (!nodes.length) warnings.push('该画板没有带 Figma Export 标记的图层，未生成逐图层切图（在 Figma 里给图层添加 Export 设置后重新导入）');
+  if (!nodes.length) warnings.push('该画板没有带 Figma Export 标记、也没有图片填充的图层，未生成逐图层切图');
   return { slices: slices, warnings: warnings };
 }
 
