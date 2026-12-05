@@ -577,6 +577,7 @@ export const TOOLS: McpTool[] = [
           scale: asset.scale,
           source: asset.source ?? null,
           size: asset.size ?? null,
+          occluded: asset.occluded ?? null,
           node: { id: nodeId, name: n.name },
           note: '下载 url 保存到项目资源目录（如 src/assets/），代码中引用该文件；不要改用图标库。',
         });

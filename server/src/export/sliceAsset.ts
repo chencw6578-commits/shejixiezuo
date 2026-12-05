@@ -90,6 +90,8 @@ export interface SliceAsset {
   size?: number;
   source?: string;
   resolvedFrom?: unknown;
+  /** 整板裁剪兜底时，被上层遮挡图层置透明的统计；真切图路径不带此字段 */
+  occluded?: { rects: number; pixels: number };
 }
 
 /**
@@ -181,7 +183,9 @@ export async function resolveSliceAsset(
 
   // 2) 从已保存的 Figma 原生整板 PNG 裁剪（本地文件）
   if (localOnly && format !== 'PDF') {
-    const cropped = await cropSliceFromBoard(fileId, node.frame_id, nodeId, format, s, target?.bounds);
+    const cropped = await cropSliceFromBoard(
+      fileId, node.frame_id, assetNodeId, format, s, target?.bounds
+    );
     if (cropped && usableSlice(cropped.buf)) {
       const storage = await getStorage();
       const key = `assets/${fileId}/${Date.now()}-${safeName(name ?? nodeId)}${s !== 1 ? `@${s}x` : ''}.${cropped.ext}`;
@@ -191,7 +195,10 @@ export async function resolveSliceAsset(
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'crop') RETURNING id, url, format, scale, created_at`,
         [fileId, node.frame_id, nodeId, name ?? nodeId, format, s, url]
       );
-      return { ...rows[0], size: cropped.buf.length, source: 'crop', resolvedFrom };
+      return {
+        ...rows[0], size: cropped.buf.length, source: 'crop', resolvedFrom,
+        occluded: cropped.occluded ?? { rects: 0, pixels: 0 },
+      };
     }
   }
 
