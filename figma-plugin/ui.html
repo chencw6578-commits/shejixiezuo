@@ -333,8 +333,13 @@
   'use strict';
 
   var MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+  // Vercel serverless 单请求体上限 4.5MB（实测 5MB 返回 413 且无 CORS 头，
+  // 浏览器 fetch 只会报 Failed to fetch）。按字节分批，留 1MB 安全余量。
+  var SLICE_BATCH_MAX_BYTES = 3.5 * 1024 * 1024;
+  var SLICE_SINGLE_MAX_BYTES = 4 * 1024 * 1024;
+  var SLICE_BATCH_MAX_COUNT = 100;
   // 与 code.js 的 PLUGIN_VERSION 保持一致；不一致说明 Figma 缓存了旧界面
-  var UI_VERSION = '1.9.1';
+  var UI_VERSION = '1.9.2';
   // v1.9.0：单令牌自动判站点——用户只填令牌，不再配置域名/多账号。
   // 内置站点白名单（界面不出现）：连接时并发对每个站点请求 /api/plugin/me，
   // 谁认这个令牌（HTTP 200）就上传到谁；都认或都不认都有明确提示。
@@ -856,6 +861,46 @@
   }
 
   /** 上传超时/失败文案必须指向「请求」，不能再说「主线程无响应」 */
+  // #region slice-batch-pure (tools/test-slice-batches.cjs 直接提取本段执行)
+  /** 请求体的 UTF-8 字节数：优先 TextEncoder，缺失时退化为字符数（ASCII 域足够保守） */
+  function jsonUtf8Bytes(obj) {
+    var s = JSON.stringify(obj);
+    if (typeof TextEncoder === 'function') return new TextEncoder().encode(s).length;
+    return s.length;
+  }
+
+  /**
+   * 把切图按「请求体字节数」分批：单批 ≤ SLICE_BATCH_MAX_BYTES 且 ≤ SLICE_BATCH_MAX_COUNT。
+   * 单张超过 SLICE_SINGLE_MAX_BYTES 时跳过并写 warning——否则即使单独一批也会撞平台 4.5MB 上限。
+   */
+  function buildSliceBatches(projectId, slices, warnings) {
+    var base = jsonUtf8Bytes({ projectId: projectId, slices: [] });
+    var batches = [];
+    var cur = [];
+    var curBytes = base;
+    for (var i = 0; i < slices.length; i++) {
+      var s = slices[i];
+      var one = jsonUtf8Bytes({ projectId: projectId, slices: [s] }) - base;
+      if (one > SLICE_SINGLE_MAX_BYTES) {
+        if (Array.isArray(warnings)) {
+          warnings.push('「' + (s.name || s.nodeId || '未命名') + '」的切图 ' +
+            (one / 1024 / 1024).toFixed(1) + 'MB 超过单请求上限，已跳过');
+        }
+        continue;
+      }
+      if (cur.length && (curBytes + one > SLICE_BATCH_MAX_BYTES || cur.length >= SLICE_BATCH_MAX_COUNT)) {
+        batches.push(cur);
+        cur = [];
+        curBytes = base;
+      }
+      cur.push(s);
+      curBytes += one;
+    }
+    if (cur.length) batches.push(cur);
+    return batches;
+  }
+  // #endregion slice-batch-pure
+
   async function api(path, options) {
     options = options || {};
     var headers = { Authorization: 'Bearer ' + state.token };
@@ -1349,26 +1394,35 @@
         if (result.groupId && state.groupId === '__new__') state.groupId = result.groupId;
         state.uploaded[doneKey] = { frames: Number(result.frameCount || 0), nodes: Number(result.nodeCount || 0) };
 
-        // 逐图层高清切图：画板入库后按批上传（服务端单批上限 120，这里按 100 分批）。
-        // 失败只记告警、不让画板导入整体失败——重试会重新走一遍（/slices 原位替换，幂等）。
+        // 逐图层高清切图：画板入库后按「请求体字节数」分批上传。
+        // 平台单请求体 4.5MB（实测 5MB 返回 413 且无 CORS 头，fetch 只报 Failed to fetch），
+        // 固定 100 张一批会让大切片整批被边缘拦掉。失败只记告警、不阻断画板入库——
+        // 重试会重新走一遍（/slices 原位替换，幂等）。
         var sliceList = Array.isArray(exported.slicesData) ? exported.slicesData : [];
         if (sliceList.length) {
           try {
-            for (var sb = 0; sb < sliceList.length; sb += 100) {
-              var batch = sliceList.slice(sb, sb + 100);
-              setProgress(i, total, '上传「' + name + '」逐图层切图…（' + (sb + 1) + '-' +
-                (sb + batch.length) + '/' + sliceList.length + '）');
+            var batches = buildSliceBatches(state.projectId, sliceList, totals.warnings);
+            var uploadedSlices = 0;
+            for (var bi = 0; bi < batches.length; bi++) {
+              var batch = batches[bi];
+              setProgress(i, total, '上传「' + name + '」逐图层切图…（' + (uploadedSlices + 1) + '-' +
+                (uploadedSlices + batch.length) + '/' + sliceList.length + '）');
               var sres = await api('/api/plugin/slices', {
                 method: 'POST',
                 timeoutMs: STAGE_TIMEOUT_MS.upload,
                 body: { projectId: state.projectId, slices: batch },
               });
               totals.slices += Number(sres && sres.saved || 0);
+              uploadedSlices += batch.length;
               if (Array.isArray(sres && sres.warnings)) totals.warnings = totals.warnings.concat(sres.warnings);
             }
           } catch (sliceErr) {
+            var sliceDetail = ((sliceErr && sliceErr.message) || String(sliceErr));
+            if (/Failed to fetch/i.test(sliceDetail)) {
+              sliceDetail += '；若切图较大，可能是上传请求体超过站点 4.5MB 上限（已按字节分批，仍失败请减少单次导入画板数）';
+            }
             totals.warnings.push('「' + name + '」逐图层切图上传失败：' +
-              ((sliceErr && sliceErr.message) || String(sliceErr)) + '（画板已入库，可重试补传）');
+              sliceDetail + '（画板已入库，可重试补传）');
           }
         }
 
