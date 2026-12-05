@@ -19,6 +19,7 @@ import sharp from 'sharp';
 import { pool } from '../db.js';
 import { type Storage } from '../storage/index.js';
 import { loadStoredAsset, hasVisiblePixels } from '../export/crop.js';
+import { occluderRects, type OccluderNode } from '../export/occlusion.js';
 import { encodeThumbnail } from './imageEncode.js';
 
 export interface RepairOptions {
@@ -38,6 +39,8 @@ export interface FrameRepairReport {
   targets: number;
   /** 因空白被跳过的切图数 */
   blankSkipped?: number;
+  /** 因「上层有遮挡」被跳过的目标：贴回会盖住叠在它上面的内容（如 banner 上的 Tab 栏） */
+  overlaySkipped?: string[];
   reason?: string;
 }
 
@@ -119,6 +122,42 @@ export async function buildCompositeLayers(
   return { layers, blankNames, failedNames };
 }
 
+export interface OverlaySkipInfo {
+  nodeId: string;
+  name: string | null;
+  /** 与目标 bbox 相交的上层绘制图层数 */
+  occluders: number;
+}
+
+/**
+ * 纯函数：把目标切图分成「可安全贴回」与「上层有遮挡应跳过」两组。
+ *
+ * 贴回是把切图按 bbox 直接覆盖整板图；若目标上方还绘制着别的图层（典型：
+ * banner 图片被 Tab 栏、状态栏叠着），贴回会把这些上层内容盖掉，画板上
+ * 「凭空消失」一块内容。这类目标宁可放弃补洞也不破坏画面——真正在整板
+ * 导出中丢失内容的图层（实心图标）上方通常没有遮挡，不受影响。
+ *
+ * nodes 必须按 id 升序（z-order）；目标不在节点表里时视为无遮挡
+ * （与 occlusion.ts 的口径一致：没有 z-order 基准就不做判定）。
+ */
+export function splitTargetsByOverlay(
+  nodes: OccluderNode[],
+  targets: SliceRow[]
+): { patch: SliceRow[]; skipped: OverlaySkipInfo[] } {
+  const patch: SliceRow[] = [];
+  const skipped: OverlaySkipInfo[] = [];
+  for (const t of targets) {
+    const rects = occluderRects(
+      nodes,
+      t.node_id,
+      { x: t.x, y: t.y, width: t.width, height: t.height }
+    );
+    if (rects.length) skipped.push({ nodeId: t.node_id, name: t.name, occluders: rects.length });
+    else patch.push(t);
+  }
+  return { patch, skipped };
+}
+
 /**
  * 合成单张画板。返回该画板的处理报告；任何异常收敛为 status='failed'，不影响其他画板。
  */
@@ -163,6 +202,26 @@ export async function repairFrameThumb(
     return { frameId, frameName: frame.name, status: 'skipped', patched: 0, targets: 0, reason: '没有带 export 标记的真实切图' };
   }
 
+  // ---- 遮挡闸门 ----
+  // 目标上方还绘制着其他内容时，贴回切图会把这些上层内容盖掉（画板上凭空
+  // 消失一块）。这类目标跳过：宁可少补一个图标，也不能让画板显示残缺。
+  const nodeRows = (
+    await pool.query<OccluderNode>(
+      `SELECT id, node_id, parent_id, name, x, y, width, height, visible, type, props, render_url
+       FROM nodes WHERE file_id = $1 AND frame_id = $2 ORDER BY id`,
+      [fileId, frameId]
+    )
+  ).rows;
+  const { patch, skipped } = splitTargetsByOverlay(nodeRows, targets);
+  const skippedNames = skipped.map((s) => `「${s.name ?? s.nodeId}」(${s.occluders} 个上层图层)`);
+  if (!patch.length) {
+    return {
+      frameId, frameName: frame.name, status: 'skipped', patched: 0, targets: targets.length,
+      overlaySkipped: skippedNames,
+      reason: `全部 ${targets.length} 个目标的上层都有遮挡内容，为保护画板显示跳过贴回`,
+    };
+  }
+
   let boardBuf: Buffer;
   let boardMeta: { width: number; height: number };
   try {
@@ -185,7 +244,7 @@ export async function repairFrameThumb(
   // 个别历史空图不应拖垮整张画板，所以只在「全部空白」时才 aborted。
   const compositeInputs: CompositeInput[] = [];
   const failedNames: string[] = [];
-  for (const t of targets) {
+  for (const t of patch) {
     let sliceBuf: Buffer;
     try {
       sliceBuf = await loadStoredAsset(t.url);
@@ -205,16 +264,20 @@ export async function repairFrameThumb(
 
   const usable = layers.length;
   if (usable === 0) {
-    if (blankNames.length === targets.length) {
+    if (blankNames.length === patch.length) {
       return {
         frameId, frameName: frame.name, status: 'aborted', patched: 0, targets: targets.length,
-        reason: `全部 ${targets.length} 张目标切图均为全透明空白，已中止（需回 Figma 检查图层导出设置）`,
+        blankSkipped: blankNames.length, overlaySkipped: skippedNames.length ? skippedNames : undefined,
+        reason: `全部 ${patch.length} 张可贴回切图均为全透明空白，已中止（需回 Figma 检查图层导出设置）`,
       };
     }
     const reason = failedNames.length
       ? `目标切图全部读取失败：${failedNames.slice(0, 3).join('；')}`
       : '所有切图都在画板外，无需补洞';
-    return { frameId, frameName: frame.name, status: 'skipped', patched: 0, targets: targets.length, blankSkipped: blankNames.length, reason };
+    return {
+      frameId, frameName: frame.name, status: 'skipped', patched: 0, targets: targets.length,
+      blankSkipped: blankNames.length, overlaySkipped: skippedNames.length ? skippedNames : undefined, reason,
+    };
   }
 
   try {
@@ -226,7 +289,15 @@ export async function repairFrameThumb(
     const key = `files/${fileId}/frames/${frame.id}@repaired.${encoded.ext}`;
     const newUrl = await storage.put(key, encoded.data, encoded.contentType);
     await pool.query('UPDATE frames SET thumb_url = $1 WHERE id = $2 AND file_id = $3', [newUrl, frameId, fileId]);
-    return { frameId, frameName: frame.name, status: 'repaired', patched: layers.length, targets: targets.length, blankSkipped: blankNames.length };
+    return {
+      frameId, frameName: frame.name, status: 'repaired',
+      patched: layers.length, targets: targets.length,
+      blankSkipped: blankNames.length,
+      overlaySkipped: skippedNames.length ? skippedNames : undefined,
+      reason: skippedNames.length
+        ? `已贴回 ${layers.length} 张；${skippedNames.length} 张因上层有遮挡跳过（保护画板显示）`
+        : undefined,
+    };
   } catch (err) {
     return { frameId, frameName: frame.name, status: 'failed', patched: 0, targets: targets.length, reason: `合成写入失败：${err instanceof Error ? err.message : String(err)}` };
   }
