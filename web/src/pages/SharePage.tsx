@@ -23,6 +23,9 @@ const MAX_ZOOM = 4;
 
 interface Pos { x: number; y: number }
 
+/** 视口状态：pan/zoom 必须合并为单一 state——滚轮缩放要在一个纯 updater 里同时算出两者；拆开会导致 updater 嵌套 updater（StrictMode 下双重调用使 pan 漂移） */
+interface Viewport { pan: Pos; zoom: number }
+
 export default function SharePage() {
   const { token = '' } = useParams();
   const [data, setData] = useState<SharedProject | null>(null);
@@ -34,14 +37,12 @@ export default function SharePage() {
 
   // 画布视口状态：pan 为屏幕像素偏移，zoom 为缩放倍率（transform: translate+scale）
   const viewportRef = useRef<HTMLDivElement>(null);
-  const [pan, setPan] = useState<Pos>({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
+  const [view, setView] = useState<Viewport>({ pan: { x: 0, y: 0 }, zoom: 1 });
   const panDrag = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
 
   // 详情视图独立的视口状态
   const detailViewportRef = useRef<HTMLDivElement>(null);
-  const [detailPan, setDetailPan] = useState<Pos>({ x: 0, y: 0 });
-  const [detailZoom, setDetailZoom] = useState(1);
+  const [detailView, setDetailView] = useState<Viewport>({ pan: { x: 0, y: 0 }, zoom: 1 });
   const detailDrag = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
 
   useEffect(() => {
@@ -128,10 +129,12 @@ export default function SharePage() {
     const h = bounds.maxY - bounds.minY;
     const z = Math.min((vp.clientWidth - 80) / w, (vp.clientHeight - 80) / h, 1);
     const zz = Math.max(z, MIN_ZOOM);
-    setZoom(zz);
-    setPan({
-      x: (vp.clientWidth - w * zz) / 2 - bounds.minX * zz,
-      y: (vp.clientHeight - h * zz) / 2 - bounds.minY * zz,
+    setView({
+      zoom: zz,
+      pan: {
+        x: (vp.clientWidth - w * zz) / 2 - bounds.minX * zz,
+        y: (vp.clientHeight - h * zz) / 2 - bounds.minY * zz,
+      },
     });
   }, [bounds, frames.length]);
 
@@ -146,33 +149,35 @@ export default function SharePage() {
     return () => window.removeEventListener('resize', onResize);
   }, [fit]);
 
-  // 滚轮缩放（以鼠标位置为中心）
+  // 滚轮缩放（以鼠标位置为中心）——单一纯 updater 同时算出新 zoom 与新 pan
   const onWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const rect = viewportRef.current?.getBoundingClientRect();
     if (!rect) return;
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
-    setZoom((z) => {
+    setView(({ pan: p, zoom: z }) => {
       const nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-      setPan((p) => ({
-        x: mx - ((mx - p.x) * nz) / z,
-        y: my - ((my - p.y) * nz) / z,
-      }));
-      return nz;
+      return {
+        zoom: nz,
+        pan: {
+          x: mx - ((mx - p.x) * nz) / z,
+          y: my - ((my - p.y) * nz) / z,
+        },
+      };
     });
   };
 
   // 画布拖拽平移
   const onDragStart = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
-    panDrag.current = { sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y };
+    panDrag.current = { sx: e.clientX, sy: e.clientY, ox: view.pan.x, oy: view.pan.y };
   };
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       const d = panDrag.current;
       if (!d) return;
-      setPan({ x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy });
+      setView((v) => ({ ...v, pan: { x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy } }));
     };
     const onUp = () => { panDrag.current = null; };
     window.addEventListener('mousemove', onMove);
@@ -189,7 +194,7 @@ export default function SharePage() {
     const onMove = (e: MouseEvent) => {
       const d = detailDrag.current;
       if (!d) return;
-      setDetailPan({ x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy });
+      setDetailView((v) => ({ ...v, pan: { x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy } }));
     };
     const onUp = () => { detailDrag.current = null; };
     window.addEventListener('mousemove', onMove);
@@ -230,10 +235,12 @@ export default function SharePage() {
     if (!vp || !detail) return;
     const z = Math.min((vp.clientWidth - 80) / detail.width, (vp.clientHeight - 80) / detail.height, 1);
     const zz = Math.max(z, MIN_ZOOM);
-    setDetailZoom(zz);
-    setDetailPan({
-      x: (vp.clientWidth - detail.width * zz) / 2,
-      y: (vp.clientHeight - detail.height * zz) / 2,
+    setDetailView({
+      zoom: zz,
+      pan: {
+        x: (vp.clientWidth - detail.width * zz) / 2,
+        y: (vp.clientHeight - detail.height * zz) / 2,
+      },
     });
   }, [detail]);
 
@@ -241,19 +248,22 @@ export default function SharePage() {
     if (detail) fitDetail();
   }, [detail, fitDetail]);
 
+  // 详情滚轮缩放（以鼠标位置为中心）——单一纯 updater，与画布同款
   const onDetailWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const rect = detailViewportRef.current?.getBoundingClientRect();
     if (!rect) return;
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
-    setDetailZoom((z) => {
+    setDetailView(({ pan: p, zoom: z }) => {
       const nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-      setDetailPan((p) => ({
-        x: mx - ((mx - p.x) * nz) / z,
-        y: my - ((my - p.y) * nz) / z,
-      }));
-      return nz;
+      return {
+        zoom: nz,
+        pan: {
+          x: mx - ((mx - p.x) * nz) / z,
+          y: my - ((my - p.y) * nz) / z,
+        },
+      };
     });
   };
 
@@ -367,7 +377,7 @@ export default function SharePage() {
           >
             <div
               className="share-canvas-inner"
-              style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+              style={{ transform: `translate(${view.pan.x}px, ${view.pan.y}px) scale(${view.zoom})` }}
             >
               {frames.map(renderBoard)}
             </div>
@@ -395,7 +405,7 @@ export default function SharePage() {
             onWheel={onDetailWheel}
             onMouseDown={(e) => {
               if (e.button !== 0) return;
-              detailDrag.current = { sx: e.clientX, sy: e.clientY, ox: detailPan.x, oy: detailPan.y };
+              detailDrag.current = { sx: e.clientX, sy: e.clientY, ox: detailView.pan.x, oy: detailView.pan.y };
             }}
           >
             <div
@@ -403,7 +413,7 @@ export default function SharePage() {
               style={{
                 width: detail.width,
                 height: detail.height,
-                transform: `translate(${detailPan.x}px, ${detailPan.y}px) scale(${detailZoom})`,
+                transform: `translate(${detailView.pan.x}px, ${detailView.pan.y}px) scale(${detailView.zoom})`,
               }}
             >
               {imgOk(detail) ? (
