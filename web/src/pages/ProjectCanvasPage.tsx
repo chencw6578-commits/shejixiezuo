@@ -698,8 +698,9 @@ export default function ProjectCanvasPage() {
     return ids;
   };
 
-  /** 选中后自动展开所在编组及其全部祖先编组，保证子编组里的画板也可见 */
+  /** 选中后自动展开所在编组及其全部祖先编组，并把侧栏列表滚动到首个选中画板 */
   const revealSelection = (ids: Iterable<string>) => {
+    const firstId = ids[Symbol.iterator]().next().value as string | undefined;
     setOpenPages((prev) => {
       const next = new Set(prev);
       for (const id of ids) {
@@ -713,6 +714,19 @@ export default function ProjectCanvasPage() {
         }
       }
       return next;
+    });
+    // 只滚侧栏这一个容器（不用 scrollIntoView，避免连带滚动页面/画布）；
+    // 条目已在视口内就不动，点侧栏条目本身不会跳。
+    if (!firstId) return;
+    requestAnimationFrame(() => {
+      const list = document.querySelector<HTMLElement>('.pcanvas-frame-list');
+      const el = list?.querySelector<HTMLElement>(`[data-frame-id="${CSS.escape(firstId)}"]`);
+      if (!list || !el) return;
+      const lr = list.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      if (er.top < lr.top + 8 || er.bottom > lr.bottom - 8) {
+        list.scrollTop += er.top - lr.top - 8;
+      }
     });
   };
 
