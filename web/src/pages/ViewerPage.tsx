@@ -169,10 +169,11 @@ export default function ViewerPage() {
     if (!treeInitializedRef.current) {
       treeInitializedRef.current = true;
       setOpenFiles(new Set(fileNodes.map((x) => x.id)));
-      const keys = new Set<string>();
-      treePages.forEach((p) => keys.add(p.id));
-      if (treeFrames.some((x) => !x.page_id)) keys.add('__none:global');
-      setOpenPages(keys);
+      // 对齐画板页（ProjectCanvasPage 初始 openPages 为空 Set）：编组默认全折叠，
+      // 只由下方 chain 逻辑展开当前画板所在链。此前这里把所有编组全展开，
+      // 大量同级编组撑开把选中行挤到列表深处，滚动位置与画板页视觉不一致
+      // （用户 12-06 对比截图指出：画板页「消息」在列表头部，详情页却跑到下方）。
+      setOpenPages(new Set());
     } else {
       setOpenFiles((s) => new Set([...s, ...fileNodes.map((x) => x.id)]));
     }
