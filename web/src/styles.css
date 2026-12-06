@@ -863,6 +863,14 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .preset-row .dim { width: 100%; font-size: 11px; }
 .export-controls { display: flex; gap: 8px; }
 .export-controls select { flex: 1; min-width: 0; }
+/* 蓝湖式切图倍率勾选列表（详情页切图导出）：每行 勾选框+倍率+该倍率像素尺寸，默认勾选 3x */
+.scale-list { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; }
+.scale-row { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 4px; cursor: pointer; border-radius: 4px; }
+.scale-row:hover { background: rgba(127, 127, 127, 0.1); }
+.scale-row input[type='checkbox'] { accent-color: var(--accent); flex: none; margin: 0; }
+.scale-row .dim { margin-left: auto; font-size: 11px; }
+.scale-list.disabled .scale-row { opacity: 0.45; cursor: not-allowed; }
+.export-download { width: 100%; }
 .primary-btn { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; flex: none; }
 .primary-btn:hover:not(:disabled) { background: var(--accent-hover); }
 .hint { margin-top: 8px; line-height: 1.5; }

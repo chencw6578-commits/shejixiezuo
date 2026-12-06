@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { FrameDetail, LayerNode, ParsedColor } from '../types';
 import { api } from '../api';
-import { EXPORT_SCALES, PLATFORM_LABEL, type PlatformId } from './devices';
+import { EXPORT_SCALES, type PlatformId } from './devices';
 import { generateSnippet, SNIPPET_LANGS, type SnippetLang } from './snippets';
 import { parseGradientCss } from './gradient';
 import { metricToPx, renderable } from './textMetric';
@@ -60,7 +60,8 @@ function ColorRow({ color, label }: { color: ParsedColor; label?: string }) {
 
 export default function PropertyPanel({ frame, nodeCount, selected, coords, fileId, readOnly = false, unit = 'px', onNodeUpdated }: Props) {
   const [format, setFormat] = useState('PNG');
-  const [scale, setScale] = useState('2');
+  // 蓝湖式倍率勾选：可同时勾选多个倍率一次导出；默认勾选 3x（用户 12-06 要求）
+  const [checkedScales, setCheckedScales] = useState<string[]>(['3']);
   const [exporting, setExporting] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
   const [error, setError] = useState('');
@@ -85,13 +86,13 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
     const anc = selected?.exportPresetAncestor;
     if (ps.length) {
       setFormat(ps[0].format);
-      setScale(String(ps[0].scale));
+      setCheckedScales([String(ps[0].scale)]);
     } else if (anc) {
       setFormat(anc.format);
-      setScale(String(anc.scale));
+      setCheckedScales([String(anc.scale)]);
     } else {
       setFormat('PNG');
-      setScale('2');
+      setCheckedScales(['3']);
     }
   }, [selected?.node_id, selected?.exportPresetAncestor]);
 
@@ -99,6 +100,15 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
   //（用户要求：单位选 iOS 时，切图倍率下拉只保留 iOS 的 1x/2x/3x）
   const UNIT_PLATFORM: Record<Unit, PlatformId> = { pt: 'ios', dp: 'android', rpx: 'ios', px: 'web' };
   const scaleGroups = EXPORT_SCALES[UNIT_PLATFORM[unit]];
+  // 勾选列表 = 平台分组倍率 + 已勾选但不在分组里的自定义倍率兜底行（不静默丢弃）
+  const scaleRows = [
+    ...scaleGroups,
+    ...checkedScales
+      .filter((v) => !scaleGroups.some((s) => s.value === v))
+      .map((v) => ({ value: v, label: `${v}x` })),
+  ];
+  const toggleScale = (v: string) =>
+    setCheckedScales((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]));
 
   // 原型交互（跳转到画板）
   const [protoFrames, setProtoFrames] = useState<{ id: string; name: string }[]>([]);
@@ -186,7 +196,9 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
   const lineHeightPx = metricToPx(p.text?.lineHeight, textSize ?? undefined);
   const letterSpacingPx = metricToPx(p.text?.letterSpacing, textSize ?? undefined);
 
-  const doExport = async (presetFormat?: string, presetScale?: number) => {
+  const doExport = async (presetFormat?: string, presetScale?: number | string) => {
+    const fmt = presetFormat ?? format;
+    const sc = Number(presetScale ?? checkedScales[0] ?? 1);
     setExporting(true);
     setError('');
     setExportMsg('');
@@ -195,17 +207,47 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
         fileId,
         nodeId: selected.node_id,
         name: selected.name,
-        format: presetFormat ?? format,
-        scale: presetScale ?? Number(scale),
+        format: fmt,
+        scale: sc,
       });
       // 等下载真正触发后再提示成功；跨域 / 网络失败会落入下方 catch 显示错误
       // 文件名主体用 Figma 图层名的小写（如 XZ_ICON → xz_icon），保留 @Nx 倍率后缀；
       // 与批量切图 zip 的命名口径一致：主体取自图层名，倍率单独标注。
-      await api.download(r.url, `${selected.name.toLowerCase()}${presetScale && presetScale !== 1 ? `@${presetScale}x` : Number(scale) !== 1 ? `@${scale}x` : ''}.${(presetFormat ?? format).toLowerCase()}`);
+      await api.download(r.url, `${selected.name.toLowerCase()}${sc !== 1 ? `@${sc}x` : ''}.${fmt.toLowerCase()}`);
       const from = r.resolvedFrom
         ? `（按 Figma 标记的父级「${r.resolvedFrom.name}」${r.resolvedFrom.format} ${r.resolvedFrom.scale}x 导出）`
         : '';
       setExportMsg(`已导出 ${(r.size / 1024).toFixed(1)} KB${from}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // 蓝湖式多倍率导出：勾选的每个倍率各导出一个文件（逐个触发下载），文件名带 @Nx 后缀
+  const doExportChecked = async () => {
+    if (!checkedScales.length) return;
+    setExporting(true);
+    setError('');
+    setExportMsg('');
+    try {
+      let total = 0;
+      for (const sv of checkedScales) {
+        const r = await api.exportAsset({
+          fileId,
+          nodeId: selected.node_id,
+          name: selected.name,
+          format,
+          scale: Number(sv),
+        });
+        await api.download(
+          r.url,
+          `${selected.name.toLowerCase()}${Number(sv) !== 1 ? `@${sv}x` : ''}.${format.toLowerCase()}`
+        );
+        total += r.size;
+      }
+      setExportMsg(`已导出 ${checkedScales.length} 个文件，共 ${(total / 1024).toFixed(1)} KB`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -420,7 +462,8 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
         </div>
       </div>
 
-      {/* 切图导出：任意图层均可按自选格式与倍率导出（服务端渲染） */}
+      {/* 切图导出：任意图层均可按自选格式与倍率导出（服务端渲染）。
+          倍率参考蓝湖交互：勾选列表显示每个倍率下的实际像素尺寸，可多选一次导出，默认勾选 3x */}
       <div className="prop-section">
         <h3>切图导出</h3>
         {p.exportPresets.length > 0 && (
@@ -437,18 +480,31 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
           <select value={format} onChange={(e) => setFormat(e.target.value)}>
             <option>PNG</option><option>SVG</option><option>JPG</option><option>PDF</option>
           </select>
-          <select value={scale} onChange={(e) => setScale(e.target.value)} disabled={isSvg}>
-            {!scaleGroups.some((s) => s.value === scale) && <option value={scale}>{scale}x</option>}
-            <optgroup label={PLATFORM_LABEL[UNIT_PLATFORM[unit]]}>
-              {scaleGroups.map((s) => (
-                <option key={s.value} value={s.value}>{s.label}</option>
-              ))}
-            </optgroup>
-          </select>
-          <button className="primary-btn" disabled={exporting} onClick={() => doExport()}>
-            {exporting ? '导出中…' : '导出切图'}
-          </button>
         </div>
+        <div className={`scale-list${isSvg ? ' disabled' : ''}`}>
+          {scaleRows.map((s) => (
+            <label key={s.value} className="scale-row">
+              <input
+                type="checkbox"
+                checked={checkedScales.includes(s.value)}
+                disabled={isSvg}
+                onChange={() => toggleScale(s.value)}
+              />
+              <span>{s.label}</span>
+              <span className="dim">
+                {Math.round(selected.width * Number(s.value))}px × {Math.round(selected.height * Number(s.value))}px
+              </span>
+            </label>
+          ))}
+        </div>
+        <button
+          className="primary-btn export-download"
+          disabled={exporting || (!isSvg && checkedScales.length === 0)}
+          onClick={() => void doExportChecked()}
+          title={!isSvg && checkedScales.length === 0 ? '先勾选至少一个倍率' : undefined}
+        >
+          {exporting ? '导出中…' : `导出切图${!isSvg && checkedScales.length > 1 ? `（${checkedScales.length} 个）` : ''}`}
+        </button>
         {p.hasImageFill && (
           <p className="dim small hint">该图层含图像填充，整板裁剪会如实带出填充图。</p>
         )}
