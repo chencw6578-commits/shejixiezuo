@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api, type SharedFrame, type SharedProject } from '../api';
-import { ChevronDown, ChevronRight, CollapseAll } from '../components/icons';
+import { ArrowLeft, ChevronDown, ChevronRight, CollapseAll } from '../components/icons';
 
 /**
  * 公开只读分享页（/share/:token）。
@@ -405,13 +405,14 @@ export default function SharePage() {
         <div className="share-detail" role="dialog" aria-modal="true">
           <div className="share-detail-head">
             <button type="button" className="share-detail-back" onClick={() => setDetail(null)} title="返回画布（Esc）">
-              ← 返回
+              <ArrowLeft />
+              返回
             </button>
             <strong>{detail.name}</strong>
             <span className="dim">{Math.round(detail.width)} × {Math.round(detail.height)}</span>
             <span className="share-readonly-badge">只读</span>
             <span className="spacer" />
-            {/* 关闭详情只走「← 返回」按钮与 Esc 键；右上角 ✕ 按钮按用户要求移除（12-06） */}
+            {/* 关闭详情只走「返回」按钮（lucide ArrowLeft 图标）与 Esc 键；右上角 ✕ 按钮按用户要求移除（12-06） */}
           </div>
           <div
             className="share-detail-viewport"
