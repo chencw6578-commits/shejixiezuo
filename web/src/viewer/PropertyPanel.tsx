@@ -191,6 +191,8 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
     exportPresets: selected.props.exportPresets ?? [],
   };
   const isSvg = format === 'SVG' || format === 'PDF';
+  // 只对标记了切图的图层开放下载：自身有导出预设，或祖先容器带预设（设计师常把预设打在图标外层容器）
+  const hasSliceMark = p.exportPresets.length > 0 || !!selected.exportPresetAncestor;
 
   // Figma 插件导入的文本度量可能是 {unit,value} 对象（PERCENT 相对字号）。
   // 统一换算成 px 数字再渲染，避免把对象直接当 React 子节点导致整页白屏。
@@ -464,60 +466,66 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
         </div>
       </div>
 
-      {/* 切图导出：任意图层均可按自选格式与倍率导出（服务端渲染）。
+      {/* 切图导出：只对标记了切图的图层开放（用户 12-06 要求：未标记切图的元素隐藏切图下载）。
           倍率参考蓝湖交互：勾选列表显示每个倍率下的实际像素尺寸，可多选一次导出，默认勾选 3x */}
-      <div className="prop-section">
-        <h3>切图导出</h3>
-        {p.exportPresets.length > 0 && (
-          <div className="preset-row">
-            {p.exportPresets.map((ps, i) => (
-              <button key={i} className="preset-btn" disabled={exporting} onClick={() => doExport(ps.format, ps.scale)}>
-                {renderable(ps.format)}{renderable(ps.suffix)} {renderable(ps.scale)}x
-              </button>
-            ))}
-            <span className="dim">设计标记的导出预设</span>
+      {hasSliceMark && (
+        <div className="prop-section">
+          <h3>切图导出</h3>
+          {p.exportPresets.length > 0 && (
+            <div className="preset-row">
+              {p.exportPresets.map((ps, i) => (
+                <button key={i} className="preset-btn" disabled={exporting} onClick={() => doExport(ps.format, ps.scale)}>
+                  {renderable(ps.format)}{renderable(ps.suffix)} {renderable(ps.scale)}x
+                </button>
+              ))}
+              <span className="dim">设计标记的导出预设</span>
+            </div>
+          )}
+          <div className="export-controls">
+            <select value={format} onChange={(e) => setFormat(e.target.value)}>
+              <option>PNG</option><option>SVG</option><option>JPG</option><option>PDF</option>
+            </select>
           </div>
-        )}
-        <div className="export-controls">
-          <select value={format} onChange={(e) => setFormat(e.target.value)}>
-            <option>PNG</option><option>SVG</option><option>JPG</option><option>PDF</option>
-          </select>
+          <div className={`scale-list${isSvg ? ' disabled' : ''}`}>
+            {scaleRows.map((s) => (
+              <label key={s.value} className="scale-row">
+                <input
+                  type="checkbox"
+                  checked={checkedScales.includes(s.value)}
+                  disabled={isSvg}
+                  onChange={() => toggleScale(s.value)}
+                />
+                <span>{s.label}</span>
+                <span className="dim">
+                  {Math.round(selected.width * Number(s.value))}px × {Math.round(selected.height * Number(s.value))}px
+                </span>
+              </label>
+            ))}
+          </div>
+          <button
+            className="primary-btn export-download"
+            disabled={exporting || (!isSvg && checkedScales.length === 0)}
+            onClick={() => void doExportChecked()}
+            title={!isSvg && checkedScales.length === 0 ? '先勾选至少一个倍率' : undefined}
+          >
+            {exporting ? '导出中…' : `导出切图${!isSvg && checkedScales.length > 1 ? `（${checkedScales.length} 个）` : ''}`}
+          </button>
+          {p.hasImageFill && (
+            <p className="dim small hint">该图层含图像填充，整板裁剪会如实带出填充图。</p>
+          )}
+          {exportMsg && <p className="ok small">{exportMsg}</p>}
+          {error && <p className="err small">{error}</p>}
         </div>
-        <div className={`scale-list${isSvg ? ' disabled' : ''}`}>
-          {scaleRows.map((s) => (
-            <label key={s.value} className="scale-row">
-              <input
-                type="checkbox"
-                checked={checkedScales.includes(s.value)}
-                disabled={isSvg}
-                onChange={() => toggleScale(s.value)}
-              />
-              <span>{s.label}</span>
-              <span className="dim">
-                {Math.round(selected.width * Number(s.value))}px × {Math.round(selected.height * Number(s.value))}px
-              </span>
-            </label>
-          ))}
-        </div>
-        <button
-          className="primary-btn export-download"
-          disabled={exporting || (!isSvg && checkedScales.length === 0)}
-          onClick={() => void doExportChecked()}
-          title={!isSvg && checkedScales.length === 0 ? '先勾选至少一个倍率' : undefined}
-        >
-          {exporting ? '导出中…' : `导出切图${!isSvg && checkedScales.length > 1 ? `（${checkedScales.length} 个）` : ''}`}
-        </button>
-        {p.hasImageFill && (
-          <p className="dim small hint">该图层含图像填充，整板裁剪会如实带出填充图。</p>
-        )}
-        {exportMsg && <p className="ok small">{exportMsg}</p>}
-        {error && <p className="err small">{error}</p>}
-        {onOpenSlices && (
+      )}
+
+      {/* 查看所有切图：画板级功能，不依赖当前选中是否标记切图，保持常显 */}
+      {onOpenSlices && (
+        <div className="prop-section">
           <button className="open-slices-link" onClick={onOpenSlices} title="查看并勾选下载本画板全部标记切图">
             查看所有切图
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
