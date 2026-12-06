@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api, type SharedFrame, type SharedProject } from '../api';
-import { ArrowLeft, ChevronDown, ChevronRight, CollapseAll } from '../components/icons';
+import { ArrowLeft, ChevronDown, ChevronRight, CollapseAll, Maximize, Minus, Plus } from '../components/icons';
 
 /**
  * 公开只读分享页（/share/:token）。
@@ -142,6 +142,25 @@ export default function SharePage() {
       },
     });
   }, [bounds, frames.length]);
+
+  /** 工具条按钮缩放：以视口中心为中心（与项目画布页 zoomCenter 同口径），单一纯 updater 同时算出 pan+zoom */
+  const zoomCenter = useCallback((z: number) => {
+    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+    const vp = viewportRef.current;
+    if (!vp) {
+      setView((v) => ({ ...v, zoom: next }));
+      return;
+    }
+    const cx = vp.clientWidth / 2;
+    const cy = vp.clientHeight / 2;
+    setView((v) => ({
+      zoom: next,
+      pan: {
+        x: cx - (cx - v.pan.x) * (next / v.zoom),
+        y: cy - (cy - v.pan.y) * (next / v.zoom),
+      },
+    }));
+  }, []);
 
   useLayoutEffect(() => {
     if (data) fit();
@@ -396,6 +415,21 @@ export default function SharePage() {
               style={{ transform: `translate(${view.pan.x}px, ${view.pan.y}px) scale(${view.zoom})` }}
             >
               {frames.map(renderBoard)}
+            </div>
+            {/* 底部缩放工具条：与项目画布页 zoombar 同款（复用全局 .zoombar 样式） */}
+            <div className="zoombar" onMouseDown={(e) => e.stopPropagation()}>
+              <button type="button" onClick={() => zoomCenter(view.zoom / 1.25)} title="缩小" aria-label="缩小">
+                <Minus />
+              </button>
+              <span className="zoom-value">{Math.round(view.zoom * 100)}%</span>
+              <button type="button" onClick={() => zoomCenter(view.zoom * 1.25)} title="放大" aria-label="放大">
+                <Plus />
+              </button>
+              <button type="button" onClick={fit} title="适应画布">
+                <Maximize />
+                <span>适应</span>
+              </button>
+              <button type="button" onClick={() => zoomCenter(1)} title="缩放回到 100%">100%</button>
             </div>
           </div>
         </div>
