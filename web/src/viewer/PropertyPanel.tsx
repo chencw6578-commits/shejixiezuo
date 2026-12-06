@@ -473,9 +473,6 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
           >
             {exporting ? '导出中…' : `导出切图${!isSvg && checkedScales.length > 1 ? `（${checkedScales.length} 个）` : ''}`}
           </button>
-          {p.hasImageFill && (
-            <p className="dim small hint">该图层含图像填充，整板裁剪会如实带出填充图。</p>
-          )}
           {exportMsg && <p className="ok small">{exportMsg}</p>}
           {error && <p className="err small">{error}</p>}
         </div>
