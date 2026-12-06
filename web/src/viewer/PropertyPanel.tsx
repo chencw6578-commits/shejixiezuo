@@ -479,8 +479,8 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
         </div>
       )}
 
-      {/* 下载所有切图：画板级功能，不依赖当前选中是否标记切图，保持常显；描边按钮提高辨识度（用户要求） */}
-      {onOpenSlices && (
+      {/* 下载所有切图：随切图区块同口径显示——点击未标记切图的元素时一并隐藏（用户 12-06 要求） */}
+      {hasSliceMark && onOpenSlices && (
         <div className="prop-section">
           <button className="open-slices-btn" onClick={onOpenSlices} title="查看并勾选下载本画板全部标记切图">
             下载所有切图
