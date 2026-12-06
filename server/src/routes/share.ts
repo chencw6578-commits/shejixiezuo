@@ -142,6 +142,7 @@ shareRouter.get('/:token', wrap(async (req, res) => {
   if (!project.rows[0]) { res.status(404).json({ error: '项目不存在或已被删除' }); return; }
   const frames = await pool.query(
     `SELECT fr.id, fr.file_id, fr.name, fr.page_name, fr.width, fr.height, fr.thumb_url,
+            fr.canvas_x, fr.canvas_y,
             df.name AS file_name
      FROM frames fr
      JOIN design_files df ON df.id = fr.file_id

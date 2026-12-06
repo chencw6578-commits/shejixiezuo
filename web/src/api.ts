@@ -39,6 +39,9 @@ export interface SharedFrame {
   width: number;
   height: number;
   thumb_url: string | null;
+  /** 项目画布摆放坐标（分享页只读画布用；历史数据可能为 null，前端网格兜底） */
+  canvas_x: number | null;
+  canvas_y: number | null;
 }
 
 export interface SharedProject {
