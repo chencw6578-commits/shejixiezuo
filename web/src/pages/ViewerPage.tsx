@@ -205,20 +205,31 @@ export default function ViewerPage() {
   }, [fileId, frameId]);
 
   // 进入详情页 / 切换画板时：侧栏滚动定位到当前画板（is-current 高亮已有，分组展开由 applyTree 完成；
-  // 这里只补滚动，等树渲染完再找节点）。只滚 .sidebar-grow 容器，不用 scrollIntoView 防连带滚动。
+  // 这里只补滚动）。树含编组折叠与缩略图懒加载，挂载后渲染时序不定——单次 80ms 定时未命中就永久
+  // 放弃会导致「不选中不滚动」：改为 80/200/400/800ms 重试，找到目标行并定位后停止剩余尝试。
+  // 只滚 .sidebar-grow 容器，不用 scrollIntoView 防连带滚动。
   useEffect(() => {
     if (!frameId || !frames.length) return;
-    const t = window.setTimeout(() => {
-      const list = document.querySelector<HTMLElement>('.viewer-sidebar .sidebar-grow');
-      const el = list?.querySelector<HTMLElement>(`[data-frame-id="${CSS.escape(frameId)}"]`);
-      if (!list || !el) return;
-      const lr = list.getBoundingClientRect();
-      const er = el.getBoundingClientRect();
-      if (er.top < lr.top + 8 || er.bottom > lr.bottom - 8) {
-        list.scrollTop += er.top - lr.top - 8;
-      }
-    }, 80);
-    return () => window.clearTimeout(t);
+    let done = false;
+    const timers = [80, 200, 400, 800].map((delay) =>
+      window.setTimeout(() => {
+        if (done) return;
+        const list = document.querySelector<HTMLElement>('.viewer-sidebar .sidebar-grow');
+        const el = list?.querySelector<HTMLElement>(`[data-frame-id="${CSS.escape(frameId)}"]`);
+        if (!list || !el) return;
+        done = true;
+        timers.forEach((t) => window.clearTimeout(t));
+        const lr = list.getBoundingClientRect();
+        const er = el.getBoundingClientRect();
+        if (er.top < lr.top + 8 || er.bottom > lr.bottom - 8) {
+          list.scrollTop += er.top - lr.top - 8;
+        }
+      }, delay)
+    );
+    return () => {
+      done = true;
+      timers.forEach((t) => window.clearTimeout(t));
+    };
   }, [frameId, frames]);
 
   const refreshPages = async () => {
