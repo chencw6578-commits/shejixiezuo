@@ -865,9 +865,6 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .effect-row { flex-direction: column; align-items: flex-start; gap: 2px; }
 .effect-row code { background: var(--bg-elevated); padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
 
-.preset-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.preset-btn { font-size: 12px; padding: 4px 10px; }
-.preset-row .dim { width: 100%; font-size: 11px; }
 .export-controls { display: flex; gap: 8px; }
 .export-controls select { flex: 1; min-width: 0; }
 /* 蓝湖式切图倍率勾选列表（详情页切图导出）：每行 勾选框+倍率+该倍率像素尺寸，默认勾选 3x */

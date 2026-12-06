@@ -200,35 +200,6 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
   const lineHeightPx = metricToPx(p.text?.lineHeight, textSize ?? undefined);
   const letterSpacingPx = metricToPx(p.text?.letterSpacing, textSize ?? undefined);
 
-  const doExport = async (presetFormat?: string, presetScale?: number | string) => {
-    const fmt = presetFormat ?? format;
-    const sc = Number(presetScale ?? checkedScales[0] ?? 1);
-    setExporting(true);
-    setError('');
-    setExportMsg('');
-    try {
-      const r = await api.exportAsset({
-        fileId,
-        nodeId: selected.node_id,
-        name: selected.name,
-        format: fmt,
-        scale: sc,
-      });
-      // 等下载真正触发后再提示成功；跨域 / 网络失败会落入下方 catch 显示错误
-      // 文件名主体用 Figma 图层名的小写（如 XZ_ICON → xz_icon），保留 @Nx 倍率后缀；
-      // 与批量切图 zip 的命名口径一致：主体取自图层名，倍率单独标注。
-      await api.download(r.url, `${selected.name.toLowerCase()}${sc !== 1 ? `@${sc}x` : ''}.${fmt.toLowerCase()}`);
-      const from = r.resolvedFrom
-        ? `（按 Figma 标记的父级「${r.resolvedFrom.name}」${r.resolvedFrom.format} ${r.resolvedFrom.scale}x 导出）`
-        : '';
-      setExportMsg(`已导出 ${(r.size / 1024).toFixed(1)} KB${from}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setExporting(false);
-    }
-  };
-
   // 蓝湖式多倍率导出：勾选的每个倍率各导出一个文件（逐个触发下载），文件名带 @Nx 后缀
   const doExportChecked = async () => {
     if (!checkedScales.length) return;
@@ -467,20 +438,10 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
       </div>
 
       {/* 切图导出：只对标记了切图的图层开放（用户 12-06 要求：未标记切图的元素隐藏切图下载）。
-          倍率参考蓝湖交互：勾选列表显示每个倍率下的实际像素尺寸，可多选一次导出，默认勾选 3x */}
+          倍率参考蓝湖交互：勾选列表显示每个倍率下的实际像素尺寸，可多选一次导出，默认勾选 3x。
+          12-06 追加：标题行与设计标记快捷预设按钮（如 PNG 1x）移除（用户红框指示，与勾选列表重复） */}
       {hasSliceMark && (
         <div className="prop-section">
-          <h3>切图导出</h3>
-          {p.exportPresets.length > 0 && (
-            <div className="preset-row">
-              {p.exportPresets.map((ps, i) => (
-                <button key={i} className="preset-btn" disabled={exporting} onClick={() => doExport(ps.format, ps.scale)}>
-                  {renderable(ps.format)}{renderable(ps.suffix)} {renderable(ps.scale)}x
-                </button>
-              ))}
-              <span className="dim">设计标记的导出预设</span>
-            </div>
-          )}
           <div className="export-controls">
             <select value={format} onChange={(e) => setFormat(e.target.value)}>
               <option>PNG</option><option>SVG</option><option>JPG</option><option>PDF</option>
