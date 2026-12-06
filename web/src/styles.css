@@ -567,6 +567,9 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
   background: transparent; color: var(--text-dim); font-size: 12px; line-height: 1; cursor: pointer;
 }
 .page-caret:hover { background: rgba(17, 24, 39, 0.08); color: var(--text); }
+/* 展开箭头同样不给焦点描边框：点击展开后全局 :focus-visible 描边残留在箭头上
+   （2026-12-06 用户要求删除），与 .page-name:focus-visible 同口径；悬停底色仍是状态反馈 */
+.page-caret:focus-visible { outline: none; }
 .page-name {
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   cursor: pointer; border-radius: 3px;
