@@ -199,11 +199,16 @@ export function attachPresetAncestors<T extends NodeRow>(nodes: T[]): (T & {
     let found: NodeRow | undefined;
     while (cur && depth++ < 8) {
       const ps = presetsOf(cur);
+      // 同尺寸豁免：祖先与节点尺寸基本一致（±2px）时视为同一个视觉元素
+      // （Figma 常见「外层容器打 Export 预设 + 内部同尺寸图片层」，如 375×220 的 banner），
+      // 不受 256px 小图标限制；尺寸差异大的祖先仍按 small 防误伤，点大容器内部小元素不会误匹配。
+      const sameSize =
+        Math.abs(cur.width - n.width) <= 2 && Math.abs(cur.height - n.height) <= 2;
       const small =
         cur.width <= 256 && cur.height <= 256 &&
         cur.width <= Math.max(64, n.width * 4) &&
         cur.height <= Math.max(64, n.height * 4);
-      if (ps.length && small) { found = cur; break; }
+      if (ps.length && (small || sameSize)) { found = cur; break; }
       cur = cur.parent_id ? byId.get(cur.parent_id) : undefined;
     }
     if (!found) return { ...n, exportPresetAncestor: null };
