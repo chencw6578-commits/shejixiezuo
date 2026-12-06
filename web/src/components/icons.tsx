@@ -12,6 +12,7 @@ import {
   ArrowLeftRight as ArrowLeftRightLucide,
   Check as CheckLucide,
   ChevronDown as ChevronDownLucide,
+  ChevronLeft as ChevronLeftLucide,
   ChevronRight as ChevronRightLucide,
   ChevronsUpDown as ChevronsUpDownLucide,
   Copy as CopyLucide,
@@ -69,6 +70,7 @@ export const ImageIcon = wrap(ImageLucide);
 export const Sip = wrap(PipetteLucide);
 export const ChevronRight = wrap(ChevronRightLucide);
 export const ChevronDown = wrap(ChevronDownLucide);
+export const ChevronLeft = wrap(ChevronLeftLucide);
 export const CollapseAll = wrap(ChevronsUpDownLucide);
 export const Search = wrap(SearchLucide);
 export const Pencil = wrap(PencilLucide);
