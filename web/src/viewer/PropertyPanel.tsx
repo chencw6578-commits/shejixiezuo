@@ -24,6 +24,8 @@ interface Props {
   readOnly?: boolean;
   /** 文本内容写回后通知外层重新拉取画板数据（让画布同步更新） */
   onNodeUpdated?: () => void;
+  /** 打开「查看所有切图」面板（蓝湖入口：切图导出区块右下角链接） */
+  onOpenSlices?: () => void;
 }
 
 function CopyChip({ text, children }: { text: string; children: React.ReactNode }) {
@@ -58,7 +60,7 @@ function ColorRow({ color, label }: { color: ParsedColor; label?: string }) {
   );
 }
 
-export default function PropertyPanel({ frame, nodeCount, selected, coords, fileId, readOnly = false, unit = 'px', onNodeUpdated }: Props) {
+export default function PropertyPanel({ frame, nodeCount, selected, coords, fileId, readOnly = false, unit = 'px', onNodeUpdated, onOpenSlices }: Props) {
   const [format, setFormat] = useState('PNG');
   // 蓝湖式倍率勾选：可同时勾选多个倍率一次导出；默认勾选 3x（用户 12-06 要求）
   const [checkedScales, setCheckedScales] = useState<string[]>(['3']);
@@ -510,6 +512,11 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
         )}
         {exportMsg && <p className="ok small">{exportMsg}</p>}
         {error && <p className="err small">{error}</p>}
+        {onOpenSlices && (
+          <button className="open-slices-link" onClick={onOpenSlices} title="查看并勾选下载本画板全部标记切图">
+            查看所有切图
+          </button>
+        )}
       </div>
     </div>
   );

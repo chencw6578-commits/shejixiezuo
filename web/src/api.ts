@@ -631,13 +631,15 @@ export const api = {
 
   getSpec: (id: string) => request<SpecData>(`/api/files/${id}/spec`),
 
-  /** 批量切图：返回 zip Blob 并触发下载 */
+  /** 批量切图：返回 zip Blob 并触发下载；nodeIds=只导勾选图层，scales=多倍率各导一个文件 */
   exportZip: async (body: {
     fileId: string;
     frameId: string;
     mode: 'presets' | 'all';
     format?: string;
     scale?: number;
+    nodeIds?: string[];
+    scales?: number[];
   }): Promise<void> => {
     const res = await fetch('/api/assets/export-zip', {
       method: 'POST',
@@ -660,6 +662,29 @@ export const api = {
     a.click();
     a.remove();
     URL.revokeObjectURL(a.href);
+  },
+
+  /** 画板全部标记切图的图层清单（「查看所有切图」面板数据源，缩略图用已有真实切图） */
+  frameSlices: async (
+    frameId: string
+  ): Promise<{
+    frameName: string;
+    count: number;
+    slices: {
+      nodeId: string;
+      name: string;
+      width: number;
+      height: number;
+      presets: { format: string; suffix: string; scale: number }[];
+      thumb: { url: string; format: string; scale: number; source: string } | null;
+    }[];
+  }> => {
+    const res = await fetch(`/api/assets/frame/${frameId}/slices`);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error((data as { error?: string }).error ?? `获取切图清单失败 (${res.status})`);
+    }
+    return res.json();
   },
 
   /** 下载画板整图（画板右键「下载设计稿」）：服务端返回整板位图 PNG 并触发保存 */

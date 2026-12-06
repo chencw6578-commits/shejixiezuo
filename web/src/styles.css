@@ -871,6 +871,37 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .scale-row .dim { margin-left: auto; font-size: 11px; }
 .scale-list.disabled .scale-row { opacity: 0.45; cursor: not-allowed; }
 .export-download { width: 100%; }
+
+/* 「查看所有切图」入口（切图导出区块右下角，蓝湖位置） */
+.open-slices-link { display: block; margin: 8px 4px 0 auto; background: none; border: none; padding: 0; font-size: 12px; color: var(--accent); cursor: pointer; }
+.open-slices-link:hover { text-decoration: underline; }
+
+/* ---------- 查看所有切图滑出面板（蓝湖式：全选+缩略图列表+底部下载配置） ---------- */
+.slices-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 90; }
+.slices-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; width: 320px; max-width: 92vw;
+  background: var(--bg-panel); border-left: 1px solid var(--border); box-shadow: var(--shadow-pop);
+  z-index: 91; display: flex; flex-direction: column; overflow: hidden;
+}
+.slices-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 8px; }
+.slices-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.slices-close { background: none; border: none; font-size: 20px; line-height: 1; color: var(--text-dim); cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+.slices-close:hover { background: var(--state-hover); }
+.slices-msg { padding: 10px 14px; margin: 0; }
+.slices-select-all { display: flex; align-items: center; justify-content: space-between; padding: 4px 14px; border-bottom: 1px solid var(--border); }
+.slices-list { flex: 1; overflow-y: auto; padding: 8px 14px; display: flex; flex-direction: column; gap: 6px; }
+.slice-item { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 8px; cursor: pointer; font-size: 12px; }
+.slice-item:hover { background: var(--state-hover); }
+.slice-item input[type='checkbox'] { accent-color: var(--accent); flex: none; margin: 0; }
+.slice-thumb { width: 44px; height: 44px; flex: none; object-fit: contain; border: 1px solid var(--border); border-radius: 6px; background: repeating-conic-gradient(rgba(127, 127, 127, 0.12) 0% 25%, transparent 0% 50%) 50% / 12px 12px; }
+.slice-thumb-empty { display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: var(--text-dim); }
+.slice-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.slice-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.slices-foot { border-top: 1px solid var(--border); padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+.slices-config { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.slices-config select { width: 100%; }
+.slices-foot .scale-list { margin: 4px 0; }
+.slices-foot .scale-row .dim, .slices-foot .scale-row span:last-child { margin-left: auto; }
 .primary-btn { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; flex: none; }
 .primary-btn:hover:not(:disabled) { background: var(--accent-hover); }
 .hint { margin-top: 8px; line-height: 1.5; }

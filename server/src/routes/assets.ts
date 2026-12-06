@@ -54,7 +54,7 @@ const MAX_ZIP_TASKS = 600;
  * mode = all：画板内标记了切图（有导出预设）的图层按统一格式/倍率导出
  */
 assetsRouter.post('/export-zip', requirePrivateAccess('file', (req) => req.body?.fileId), async (req, res) => {
-  const { fileId, frameId, mode = 'presets', format = 'PNG', scale = 2 } = req.body ?? {};
+  const { fileId, frameId, mode = 'presets', format = 'PNG', scale = 2, nodeIds, scales } = req.body ?? {};
   if (!fileId || !frameId) return res.status(400).json({ error: '缺少 fileId 或 frameId' });
   // 两种批量模式：presets=按 Figma 标记逐个导出；all=仅标记切图的图层按所选格式/倍率导出
   if (mode !== 'presets' && mode !== 'all') {
@@ -64,6 +64,15 @@ assetsRouter.post('/export-zip', requirePrivateAccess('file', (req) => req.body?
     return res.status(400).json({ error: `不支持的格式: ${format}` });
   }
   const s = Number(scale);
+  // 「查看所有切图」面板：nodeIds=只导出勾选的图层；scales=多倍率各导一个文件
+  const onlyIds =
+    Array.isArray(nodeIds) && nodeIds.length > 0 ? new Set(nodeIds.map((x: unknown) => String(x))) : null;
+  const scaleList = Array.isArray(scales)
+    ? [...new Set(scales.map(Number).filter((n) => Number.isFinite(n) && n > 0 && n <= 8))]
+    : [];
+  if (scaleList.length > 1 && mode !== 'all') {
+    return res.status(400).json({ error: '多倍率导出仅支持 all 模式' });
+  }
 
   const file = (
     await pool.query<{ figma_key: string; name: string; source: string }>(
@@ -92,6 +101,7 @@ assetsRouter.post('/export-zip', requirePrivateAccess('file', (req) => req.body?
   const tasks: ZipTask[] = [];
   if (mode === 'presets') {
     for (const n of nodes) {
+      if (onlyIds && !onlyIds.has(n.node_id)) continue;
       for (const p of n.props?.exportPresets ?? []) {
         if (!FORMATS.has(p.format)) continue;
         tasks.push({ nodeId: n.node_id, name: n.name, format: p.format, scale: p.scale, suffix: p.suffix });
@@ -100,15 +110,24 @@ assetsRouter.post('/export-zip', requirePrivateAccess('file', (req) => req.body?
   } else {
     // 只导出标记了切图的图层（Figma 里设了导出预设 / exportPresets 非空），
     // 未标记的图层一律跳过——与画布上「切图标记」的判定口径一致。
-    // 文件名主体 = Figma 原图层名，不再拼 @2x/@3x（用户要求导出名与 Figma 图层名一致）。
+    // 文件名主体 = Figma 原图层名；多倍率时同图层会产生多个同名文件，加 @Nx 后缀防覆盖。
     for (const n of nodes) {
       if (!(n.props?.exportPresets?.length)) continue;
-      tasks.push({ nodeId: n.node_id, name: n.name, format, scale: s, suffix: '' });
+      if (onlyIds && !onlyIds.has(n.node_id)) continue;
+      if (scaleList.length > 1) {
+        for (const sc of scaleList) {
+          tasks.push({ nodeId: n.node_id, name: n.name, format, scale: sc, suffix: `@${sc}x` });
+        }
+      } else {
+        tasks.push({ nodeId: n.node_id, name: n.name, format, scale: scaleList.length === 1 ? scaleList[0] : s, suffix: '' });
+      }
     }
   }
   if (tasks.length === 0) {
     return res.status(400).json({
-      error: '该画板没有标记切图的图层，请在 Figma 中为需要导出的图层添加导出设置（Export）后重新导入',
+      error: onlyIds
+        ? '勾选的图层均未标记切图，无法导出'
+        : '该画板没有标记切图的图层，请在 Figma 中为需要导出的图层添加导出设置（Export）后重新导入',
     });
   }
   if (tasks.length > MAX_ZIP_TASKS) {
@@ -290,6 +309,73 @@ assetsRouter.post('/export-zip', requirePrivateAccess('file', (req) => req.body?
   res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${zipName}`);
   res.setHeader('X-Slice-Failures', String(failures.length));
   res.send(buf);
+});
+
+const FRAME_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 画板全部标记切图的图层清单（蓝湖式「查看所有切图」面板数据源）。
+ * 口径与批量导出一致：props.exportPresets 非空的图层；每图层附最优真实切图（figma > upscaled > crop > render）
+ * 作缩略图，没有的由前端显示占位（下载时服务端渲染兜底）。
+ */
+assetsRouter.get('/frame/:frameId/slices', requirePrivateAccess('frame', (req) => req.params.frameId), async (req, res) => {
+  // frames.id 是 uuid 列：非 UUID 输入会让 Postgres 抛 22P02 且 Express 4 不接异步异常 → 请求挂死
+  if (!FRAME_ID_RE.test(req.params.frameId)) {
+    return res.status(404).json({ error: '画板不存在' });
+  }
+  const frame = (
+    await pool.query<{ file_id: string; name: string }>(
+      'SELECT file_id, name FROM frames WHERE id = $1 LIMIT 1',
+      [req.params.frameId]
+    )
+  ).rows[0];
+  if (!frame) return res.status(404).json({ error: '画板不存在' });
+
+  const nodes = (
+    await pool.query<{
+      node_id: string;
+      name: string;
+      width: number;
+      height: number;
+      props: { exportPresets?: { format: string; suffix: string; scale: number }[] };
+    }>('SELECT node_id, name, width, height, props FROM nodes WHERE frame_id = $1 ORDER BY id', [
+      req.params.frameId,
+    ])
+  ).rows.filter((n) => n.props?.exportPresets?.length);
+
+  // 同一图层可能存多条切图记录（不同格式/倍率/来源），每图层只留最优一条作缩略图
+  const { rows: assetRows } = await pool.query<{
+    node_id: string;
+    format: string;
+    scale: number;
+    url: string;
+    source: string;
+    created_at: string;
+  }>('SELECT node_id, format, scale, url, source, created_at FROM assets WHERE frame_id = $1', [
+    req.params.frameId,
+  ]);
+  const ASSET_SOURCE_RANK: Record<string, number> = { figma: 4, upscaled: 3, crop: 2, render: 1 };
+  const rank = (a: (typeof assetRows)[number]) => (ASSET_SOURCE_RANK[a.source] ?? 0) * 1000 + a.scale * 10;
+  const best = new Map<string, (typeof assetRows)[number]>();
+  for (const r of assetRows) {
+    const cur = best.get(r.node_id);
+    if (!cur || rank(r) > rank(cur) || (rank(r) === rank(cur) && new Date(r.created_at) > new Date(cur.created_at))) {
+      best.set(r.node_id, r);
+    }
+  }
+
+  const slices = nodes.map((n) => {
+    const a = best.get(n.node_id);
+    return {
+      nodeId: n.node_id,
+      name: n.name,
+      width: n.width,
+      height: n.height,
+      presets: n.props?.exportPresets ?? [],
+      thumb: a ? { url: a.url, format: a.format, scale: a.scale, source: a.source } : null,
+    };
+  });
+  res.json({ frameName: frame.name, count: slices.length, slices });
 });
 
 /**

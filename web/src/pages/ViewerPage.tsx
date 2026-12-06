@@ -4,6 +4,7 @@ import { api, getIdentity, setActiveTeam, type CommentItem } from '../api';
 import type { FileDetail, FrameDetail, LayerNode, ProjectFrameRow, ProjectPageRow } from '../types';
 import Canvas from '../viewer/Canvas';
 import PropertyPanel from '../viewer/PropertyPanel';
+import SlicesPanel from '../viewer/SlicesPanel';
 import CommentDrawer from '../viewer/CommentDrawer';
 import { useDialogs } from '../components/Dialogs';
 import RowMenu from '../components/RowMenu';
@@ -122,6 +123,8 @@ export default function ViewerPage() {
   // 批量「全部图层」模式：自选格式与倍率（按设计标记模式仍用 Figma 里的预设）
   const [zipFormat, setZipFormat] = useState('PNG');
   const [zipScale, setZipScale] = useState('2');
+  // 「查看所有切图」滑出面板（蓝湖式：全选 + 缩略图 + 多倍率打包下载）
+  const [slicesOpen, setSlicesOpen] = useState(false);
   const dialogs = useDialogs();
   const navigate = useNavigate();
   // 单位切换：只影响数值后缀/标注，绝不改变画板尺寸与已存数据
@@ -1064,9 +1067,13 @@ export default function ViewerPage() {
             onNodeUpdated={() => {
               api.getFrame(fileId, frameId).then(setData).catch(() => undefined);
             }}
+            onOpenSlices={() => setSlicesOpen(true)}
           />
         </aside>
       </div>
+      {slicesOpen && (
+        <SlicesPanel fileId={fileId} frameId={frameId} onClose={() => setSlicesOpen(false)} />
+      )}
       {ctxMenu && ctxFrame && !readOnly && (
         <>
           <div
