@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api, type SharedFrame, type SharedProject } from '../api';
-import { ChevronDown, ChevronLeft, ChevronRight } from '../components/icons';
+import { ChevronDown, ChevronRight, CollapseAll } from '../components/icons';
 
 /**
  * 公开只读分享页（/share/:token）。
@@ -45,8 +45,7 @@ export default function SharePage() {
   const [detailView, setDetailView] = useState<Viewport>({ pan: { x: 0, y: 0 }, zoom: 1 });
   const detailDrag = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
 
-  // 左侧画板列表收起/展开（用户 12-06 要求）：收起后画布占满整宽，左上角浮层按钮恢复
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // 表头「收起」= 一键收起全部展开编组（用户 12-06 澄清：不是收起整个侧栏列表）
 
   useEffect(() => {
     let alive = true;
@@ -342,17 +341,17 @@ export default function SharePage() {
 
       {data && frames.length > 0 && (
         <div className="share-body">
-          <aside className={`share-sidebar${sidebarCollapsed ? ' is-collapsed' : ''}`}>
+          <aside className="share-sidebar">
             <div className="share-sidebar-head">
               <span className="share-sidebar-head-label">画板 · {frames.length}</span>
               <button
                 type="button"
                 className="share-sidebar-toggle"
-                onClick={() => setSidebarCollapsed(true)}
-                title="收起画板列表"
-                aria-label="收起画板列表"
+                onClick={() => setOpenGroups(new Set())}
+                title="收起全部编组"
+                aria-label="收起全部编组"
               >
-                <ChevronLeft />
+                <CollapseAll />
               </button>
             </div>
             <div className="share-sidebar-list" ref={sidebarRef}>
@@ -392,18 +391,6 @@ export default function SharePage() {
             onMouseDown={onDragStart}
             onClick={(e) => { if (e.target === e.currentTarget) setSelectedId(null); }}
           >
-            {sidebarCollapsed && (
-              <button
-                type="button"
-                className="share-sidebar-expand"
-                onClick={() => setSidebarCollapsed(false)}
-                onMouseDown={(e) => e.stopPropagation()}
-                title="展开画板列表"
-                aria-label="展开画板列表"
-              >
-                <ChevronRight />
-              </button>
-            )}
             <div
               className="share-canvas-inner"
               style={{ transform: `translate(${view.pan.x}px, ${view.pan.y}px) scale(${view.zoom})` }}

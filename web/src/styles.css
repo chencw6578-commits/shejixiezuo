@@ -2191,9 +2191,7 @@ input:focus, input:focus-visible, select:focus, select:focus-visible { outline: 
   padding: 10px 12px; font-size: 11px; line-height: 1.6; color: var(--text-dim);
   border-top: 1px solid var(--border);
 }
-/* 侧栏收起/展开（用户 12-06 要求）：表头右侧收起按钮 + 收起后画布左上角浮层展开按钮 */
-.share-sidebar { transition: width 0.18s ease; }
-.share-sidebar.is-collapsed { width: 0; border-right-color: transparent; overflow: hidden; }
+/* 侧栏表头「收起全部编组」按钮（用户 12-06 澄清：收起的是展开的编组，不是整个列表） */
 .share-sidebar-head-label { flex: 1; min-width: 0; }
 .share-sidebar-toggle {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
@@ -2202,13 +2200,7 @@ input:focus, input:focus-visible, select:focus, select:focus-visible { outline: 
 }
 .share-sidebar-toggle:hover { background: var(--bg-hover); color: var(--text); }
 .share-sidebar-toggle svg { width: 15px; height: 15px; }
-.share-sidebar-toggle:focus-visible, .share-sidebar-expand:focus-visible { outline: none; }
-.share-sidebar-expand {
-  position: absolute; top: 12px; left: 12px; z-index: 5;
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 32px; height: 32px; padding: 0;
-}
-.share-sidebar-expand svg { width: 16px; height: 16px; }
+.share-sidebar-toggle:focus-visible { outline: none; }
 /* 画布视口：与项目画布一致的点阵底，画板按 canvas 坐标摆放，拖拽平移/滚轮缩放 */
 .share-viewport {
   flex: 1; overflow: hidden; position: relative; min-width: 0; cursor: grab;
