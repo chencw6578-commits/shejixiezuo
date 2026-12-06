@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api, type SharedFrame, type SharedProject } from '../api';
-import { ChevronDown, ChevronRight, X } from '../components/icons';
+import { ChevronDown, ChevronRight } from '../components/icons';
 
 /**
  * 公开只读分享页（/share/:token）。
@@ -395,9 +395,7 @@ export default function SharePage() {
             <span className="dim">{Math.round(detail.width)} × {Math.round(detail.height)}</span>
             <span className="share-readonly-badge">只读</span>
             <span className="spacer" />
-            <button type="button" className="icon-btn" onClick={() => setDetail(null)} aria-label="关闭详情" title="关闭详情">
-              <X />
-            </button>
+            {/* 关闭详情只走「← 返回」按钮与 Esc 键；右上角 ✕ 按钮按用户要求移除（12-06） */}
           </div>
           <div
             className="share-detail-viewport"
