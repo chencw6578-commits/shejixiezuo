@@ -598,7 +598,9 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .page-row:hover .page-actions, .page-row:focus-within .page-actions { pointer-events: auto; }
 /* 侧栏头部下加浅分割线（用户 11-12 要求）：左右缩进 12px 与标题文字对齐；
    分割线与下方编组列表的间距 4px→10px（用户 12-06 反馈贴得太近） */
-.sidebar-head { display: flex; align-items: center; gap: 6px; margin: 0 12px 10px; padding-bottom: 2px; border-bottom: 1px solid var(--border); }
+/* 表头吸顶：在 .sidebar-grow 滚动容器内 sticky（详情页/画布页两处共用，行为一致）。
+   背景用 --bg-panel 挡住滚过的行；水平 margin 改为 padding，否则两侧 12px 沟槽会露出滚过的行。 */
+.sidebar-head { position: sticky; top: 0; z-index: 2; background: var(--bg-panel); display: flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 10px 12px 2px; border-bottom: 1px solid var(--border); }
 .sidebar-head h3 { flex: 1; min-width: 0; padding: 8px 0 12px; } /* 标题行加高：上 4→8 / 下 8→12，缓解拥挤 */
 .sidebar-add-group {
   width: 32px; height: 32px; font-size: 20px; border-radius: 50%; opacity: 0.8;
@@ -1789,7 +1791,9 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
    它的 border-bottom 正好落在圆角卡片底边（截图里箭头所指的那根线）。
    基础规则 .sidebar-grow{border-bottom:none} 会被本节同优先级的 .sidebar-section 覆盖，
    因此必须在这里显式去掉；分区之间的其它分隔线保持不变。 */
-.sidebar-section.sidebar-grow { border-bottom: none; }
+.sidebar-section.sidebar-grow { border-bottom: none; padding-top: 0; }
+/* 分区顶部 10px 内边距转移到吸顶表头自身（.sidebar-head padding-top: 10px）：
+   sticky 元素上方的分区 padding 会露出滚过的行，置零后表头顶格吸住。 */
 .project-card {
   border-radius: var(--radius-card);
   border: 1px solid var(--border);
