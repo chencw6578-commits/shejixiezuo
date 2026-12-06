@@ -201,6 +201,23 @@ export default function ViewerPage() {
       .catch((e) => setError(e.message));
   }, [fileId, frameId]);
 
+  // 进入详情页 / 切换画板时：侧栏滚动定位到当前画板（is-current 高亮已有，分组展开由 applyTree 完成；
+  // 这里只补滚动，等树渲染完再找节点）。只滚 .sidebar-grow 容器，不用 scrollIntoView 防连带滚动。
+  useEffect(() => {
+    if (!frameId || !frames.length) return;
+    const t = window.setTimeout(() => {
+      const list = document.querySelector<HTMLElement>('.viewer-sidebar .sidebar-grow');
+      const el = list?.querySelector<HTMLElement>(`[data-frame-id="${CSS.escape(frameId)}"]`);
+      if (!list || !el) return;
+      const lr = list.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      if (er.top < lr.top + 8 || er.bottom > lr.bottom - 8) {
+        list.scrollTop += er.top - lr.top - 8;
+      }
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [frameId, frames]);
+
   const refreshPages = async () => {
     const f = await api.getFile(fileId).catch(() => null);
     if (f) await applyTree(f).catch(() => undefined);
