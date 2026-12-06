@@ -204,33 +204,48 @@ export default function ViewerPage() {
       .catch((e) => setError(e.message));
   }, [fileId, frameId]);
 
-  // 进入详情页 / 切换画板时：侧栏滚动定位到当前画板（is-current 高亮已有，分组展开由 applyTree 完成；
-  // 这里只补滚动）。树含编组折叠与缩略图懒加载，挂载后渲染时序不定——单次 80ms 定时未命中就永久
-  // 放弃会导致「不选中不滚动」：改为 80/200/400/800ms 重试，找到目标行并定位后停止剩余尝试。
-  // 只滚 .sidebar-grow 容器，不用 scrollIntoView 防连带滚动。
+  // 进入详情页 / 切换画板时：侧栏滚动定位到当前画板（is-current 高亮已有，分组展开由 applyTree 完成）。
+  // 时序保障三重：① 行元素直接挂 ref（React 提交后必然可取）；② effect 依赖 frames/openPages/files，
+  // 任何让目标行出现的 state 提交（含编组展开）都会立即尝试一次；③ 100ms 轮询兜底最长 5s，
+  // 覆盖慢接口/慢渲染/懒加载。只滚 .sidebar-grow 容器，不用 scrollIntoView 防连带滚动。
+  const currentFrameRowRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!frameId || !frames.length) return;
     let done = false;
-    const timers = [80, 200, 400, 800].map((delay) =>
-      window.setTimeout(() => {
-        if (done) return;
-        const list = document.querySelector<HTMLElement>('.viewer-sidebar .sidebar-grow');
-        const el = list?.querySelector<HTMLElement>(`[data-frame-id="${CSS.escape(frameId)}"]`);
-        if (!list || !el) return;
+    const tryLocate = (): boolean => {
+      const list = document.querySelector<HTMLElement>('.viewer-sidebar .sidebar-grow');
+      const el =
+        currentFrameRowRef.current ??
+        list?.querySelector<HTMLElement>(`[data-frame-id="${CSS.escape(frameId)}"]`);
+      if (!list || !el || !el.isConnected) return false;
+      const lr = list.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      if (er.height > 0 && (er.top < lr.top + 8 || er.bottom > lr.bottom - 8)) {
+        list.scrollTop += er.top - lr.top - 8;
+      }
+      return true;
+    };
+    if (tryLocate()) {
+      done = true;
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (done) return;
+      if (tryLocate()) {
         done = true;
-        timers.forEach((t) => window.clearTimeout(t));
-        const lr = list.getBoundingClientRect();
-        const er = el.getBoundingClientRect();
-        if (er.top < lr.top + 8 || er.bottom > lr.bottom - 8) {
-          list.scrollTop += er.top - lr.top - 8;
-        }
-      }, delay)
-    );
+        window.clearInterval(timer);
+      }
+    }, 100);
+    const hardStop = window.setTimeout(() => {
+      done = true;
+      window.clearInterval(timer);
+    }, 5000);
     return () => {
       done = true;
-      timers.forEach((t) => window.clearTimeout(t));
+      window.clearInterval(timer);
+      window.clearTimeout(hardStop);
     };
-  }, [frameId, frames]);
+  }, [frameId, frames, openPages, files]);
 
   const refreshPages = async () => {
     const f = await api.getFile(fileId).catch(() => null);
@@ -698,6 +713,13 @@ export default function ViewerPage() {
       {list.map((f) => (
         <div
           key={f.id}
+          ref={
+            f.id === frameId
+              ? (el: HTMLDivElement | null) => {
+                  currentFrameRowRef.current = el;
+                }
+              : undefined
+          }
           data-frame-id={f.id}
           role={readOnly ? undefined : 'option'}
           aria-selected={readOnly ? undefined : selectedFrameIds.has(f.id) || f.id === frameId}
