@@ -188,7 +188,9 @@ export default function ViewerPage() {
         chain.push(p.id);
         p = p.parent_page_id ? byId.get(p.parent_page_id) : undefined;
       }
-      if (!cur.page_id) chain.push('__none:global');
+      // 编组归属悬空（page_id 指向的编组不在编组表）或未分组 → 走「未分组」全局行，
+      // 与画板页 loose 桶展开语义一致，保证目标行一定被渲染出来可供定位
+      if (!cur.page_id || !byId.has(cur.page_id)) chain.push('__none:global');
       if (chain.length) setOpenPages((s) => new Set([...s, ...chain]));
     }
   };
@@ -268,7 +270,12 @@ export default function ViewerPage() {
     [...pages].filter((p) => p.file_id === fid).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
   const pageFrames = (fid: string, pageId: string | null) =>
     sortFrames(framesOfFile(fid).filter((f) => (f.page_id ?? null) === pageId));
-  const ungroupedOf = (fid: string) => pageFrames(fid, null);
+  // 编组归属有效性集合：page_id 指向的编组不在编组表（悬空）的画板视为未分组，
+  // 与画板页 loose 桶语义一致（ProjectCanvasPage 归组时 find 不到编组即进未分组）。
+  // 此前悬空画板两不沾（不在任何编组列表也不在未分组），整行不渲染、定位必失败。
+  const pageIds = useMemo(() => new Set(pages.map((p) => p.id)), [pages]);
+  const ungroupedOf = (fid: string) =>
+    sortFrames(framesOfFile(fid).filter((f) => !f.page_id || !pageIds.has(f.page_id)));
   /** 顶层编组（无父编组）；子编组由 renderGroup 递归挂在父编组展开区内 */
   const topGroups = useMemo(
     () => files.flatMap((fl) =>

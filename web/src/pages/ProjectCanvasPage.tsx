@@ -706,7 +706,10 @@ export default function ProjectCanvasPage() {
       for (const id of ids) {
         const f = frameById.get(id);
         if (!f) continue;
-        next.add(groupKey(f.page_id ?? null));
+        // 编组归属悬空（page_id 不在编组表）的画板在 loose/未分组桶显示（fileTree 归组同款语义），
+        // 展开也要走未分组 key，否则点选悬空画板时所在桶不展开、定位不了
+        const pageExists = f.page_id ? pages.some((p) => p.id === f.page_id) : false;
+        next.add(pageExists ? f.page_id! : '__none:global');
         let pid = f.page_id ? pages.find((p) => p.id === f.page_id)?.parent_page_id ?? null : null;
         while (pid) {
           next.add(pid);
