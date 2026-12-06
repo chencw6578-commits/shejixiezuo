@@ -445,7 +445,6 @@ export default function SharePage() {
                 <Maximize />
                 <span>适应</span>
               </button>
-              <button type="button" onClick={() => zoomCenter(1)} title="缩放回到 100%">100%</button>
             </div>
           </div>
         </div>
