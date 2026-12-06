@@ -976,11 +976,6 @@ export default function HomePage() {
                 {accountEmail && accountEmail !== accountName && (
                   <span className="dim small">{accountEmail}</span>
                 )}
-                <div>
-                  <span className={`role-badge ${identity?.role ?? myRole}`}>
-                    {ROLE_LABEL[identity?.role ?? myRole] ?? '成员'}
-                  </span>
-                </div>
               </div>
             </div>
             <div className="avatar-menu-list">
