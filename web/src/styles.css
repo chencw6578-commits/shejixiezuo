@@ -1467,6 +1467,8 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
   background: var(--bg-panel); color: var(--text-dim); cursor: pointer; font-size: 12px;
 }
 .mcp-copy-btn:hover { background: var(--bg-hover); color: var(--text); }
+/* 复制成功反馈：图标换 ✓、文案「已复制」，绿色提示 2 秒后自动恢复（与令牌复制同观感） */
+.mcp-copy-btn.is-copied { color: #15803d; border-color: #22c55e; background: #f0fdf4; }
 .mcp-config-hint { margin: 8px 0 0; line-height: 1.55; }
 .mcp-tutorial {
   margin-top: 20px; padding: 12px 14px; border: 1px solid var(--border);

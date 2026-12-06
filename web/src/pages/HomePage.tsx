@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, getMeCached, getIdentity, setIdentity, VERIFY_BANNER_DISMISS_KEY, type AuthUser } from '../api';
 import type { Identity, ImportToken, Member, ProjectCoverFrame } from '../api';
-import { ChevronDown, Copy, Download, Folder, KeyRound, LogOut, Mail, Pencil, Plus, Search, Trash2, Users, X } from '../components/icons';
+import { Check, ChevronDown, Copy, Download, Folder, KeyRound, LogOut, Mail, Pencil, Plus, Search, Trash2, Users, X } from '../components/icons';
 import { useDialogs } from '../components/Dialogs';
 import RowMenu from '../components/RowMenu';
 
@@ -261,6 +261,8 @@ export default function HomePage() {
   const [tokenModal, setTokenModal] = useState(false);
   // MCP 接入：首页顶栏一级入口（与「下载 Figma 插件」并排），弹窗只提供 OAuth 配置
   const [mcpModal, setMcpModal] = useState(false);
+  // 复制 MCP 配置的「已复制」反馈（2 秒后恢复，与令牌复制同模式）
+  const [mcpCopied, setMcpCopied] = useState(false);
   // Figma 插件安装教程弹窗（入口在首页顶栏「下载 Figma 插件」）
   const [pluginModal, setPluginModal] = useState(false);
   // MCP 弹窗内当前选中的客户端
@@ -568,6 +570,8 @@ export default function HomePage() {
     try {
       await navigator.clipboard.writeText(mcpOAuthConfigText);
       setError('');
+      setMcpCopied(true);
+      window.setTimeout(() => setMcpCopied(false), 2000);
     } catch {
       setError('复制失败：请手动选中配置文本复制');
     }
@@ -1655,8 +1659,13 @@ export default function HomePage() {
                 ))}
 
                 <div className="mcp-config">
-                  <button type="button" className="mcp-copy-btn" aria-label="复制配置" onClick={() => void copyMcpOAuthConfig()}>
-                    <Copy size={14} /> 复制
+                  <button
+                    type="button"
+                    className={`mcp-copy-btn${mcpCopied ? ' is-copied' : ''}`}
+                    aria-label="复制配置"
+                    onClick={() => void copyMcpOAuthConfig()}
+                  >
+                    {mcpCopied ? <Check size={14} /> : <Copy size={14} />} {mcpCopied ? '已复制' : '复制'}
                   </button>
                   <pre><code>{mcpOAuthConfigText}</code></pre>
                 </div>
