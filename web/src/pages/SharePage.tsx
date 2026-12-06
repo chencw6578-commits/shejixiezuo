@@ -75,7 +75,10 @@ export default function SharePage() {
       g.items.push(f);
       map.set(key, g);
     }
-    return [...map.entries()].map(([key, g]) => ({ key, ...g }));
+    return [...map.entries()]
+      .sort(([a], [b]) => (a === NONE ? 1 : b === NONE ? -1 : 0))
+      .map(([key, g]) => ({ key, ...g }));
+    // 未分组固定排到最后（与画布页/详情页口径一致：编组在上，未分组兜底在下；用户 12-06 要求）
   }, [frames]);
 
   // 首轮全部展开（与项目画布页行为一致）
