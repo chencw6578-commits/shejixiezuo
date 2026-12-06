@@ -112,8 +112,11 @@ export default function ViewerPage() {
   // 侧栏画板多选：Ctrl/⌘ 点选、Shift 连选，用于右键「创建子编组」
   const [selectedFrameIds, setSelectedFrameIds] = useState<Set<string>>(new Set());
   const frameSelectionAnchorRef = useRef<string | null>(null);
-  // 首轮加载才展开全部文件/编组，之后保留用户折叠状态
+  // 首轮加载按记忆恢复展开状态，之后保留用户在当前页的折叠操作
   const treeInitializedRef = useRef(false);
+  // 折叠状态与画板页共用同一份 localStorage（pcanvas:collapsed:<projectId>）：
+  // 从画板页点进详情页时，两页左侧栏的编组展开/折叠必须完全一致
+  const collapseKeyRef = useRef('');
   const [dragFrameId, setDragFrameId] = useState<string | null>(null);
   const [dropPageId, setDropPageId] = useState<string | null>(null);
   const [dropFrameHint, setDropFrameHint] = useState<{ frameId: string; position: 'before' | 'after' } | null>(null);
@@ -165,15 +168,27 @@ export default function ViewerPage() {
     setFrames(treeFrames);
     setPages(treePages);
     setFiles(fileNodes);
+    collapseKeyRef.current = f.project_id ? `pcanvas:collapsed:${f.project_id}` : '';
 
     if (!treeInitializedRef.current) {
       treeInitializedRef.current = true;
       setOpenFiles(new Set(fileNodes.map((x) => x.id)));
-      // 对齐画板页（ProjectCanvasPage 初始 openPages 为空 Set）：编组默认全折叠，
-      // 只由下方 chain 逻辑展开当前画板所在链。此前这里把所有编组全展开，
-      // 大量同级编组撑开把选中行挤到列表深处，滚动位置与画板页视觉不一致
-      // （用户 12-06 对比截图指出：画板页「消息」在列表头部，详情页却跑到下方）。
-      setOpenPages(new Set());
+      // 与画板页完全一致：按同一份 localStorage 记忆恢复折叠状态，无记忆 = 全部展开。
+      // 此前这里初始全折叠、只展开当前画板链（96387fd），两页列表结构不同：
+      // 画板页「我的-外部」在列表头部，详情页因其它编组收起、滚动基准又差一个表头高度，
+      // 整行被挤出可视区（2026-12-06 用户对比截图）。
+      let collapsed = new Set<string>();
+      try {
+        collapsed = new Set(
+          JSON.parse(localStorage.getItem(collapseKeyRef.current) || '[]') as string[]
+        );
+      } catch {
+        collapsed = new Set();
+      }
+      const initial = new Set<string>();
+      if (!collapsed.has('__none:global')) initial.add('__none:global');
+      for (const pg of treePages) if (!collapsed.has(pg.id)) initial.add(pg.id);
+      setOpenPages(initial);
     } else {
       setOpenFiles((s) => new Set([...s, ...fileNodes.map((x) => x.id)]));
     }
@@ -210,13 +225,16 @@ export default function ViewerPage() {
   // 进入详情页 / 切换画板时：侧栏滚动定位到当前画板（is-current 高亮已有，分组展开由 applyTree 完成）。
   // 时序保障三重：① 行元素直接挂 ref（React 提交后必然可取）；② effect 依赖 frames/openPages/files，
   // 任何让目标行出现的 state 提交（含编组展开）都会立即尝试一次；③ 100ms 轮询兜底最长 5s，
-  // 覆盖慢接口/慢渲染/懒加载。只滚 .sidebar-grow 容器，不用 scrollIntoView 防连带滚动。
+  // 覆盖慢接口/慢渲染/懒加载。只滚「画板列表」这一个容器（与画板页 .pcanvas-frame-list 同构），
+  // 绝不用 scrollIntoView 防连带滚动；表头在滚动容器之外，目标行不会被吸顶表头遮住。
   const currentFrameRowRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!frameId || !frames.length) return;
     let done = false;
     const tryLocate = (): boolean => {
-      const list = document.querySelector<HTMLElement>('.viewer-sidebar .sidebar-grow');
+      const list =
+        document.querySelector<HTMLElement>('.viewer-sidebar .page-list') ??
+        document.querySelector<HTMLElement>('.viewer-sidebar .sidebar-grow');
       const el =
         currentFrameRowRef.current ??
         list?.querySelector<HTMLElement>(`[data-frame-id="${CSS.escape(frameId)}"]`);
@@ -289,16 +307,22 @@ export default function ViewerPage() {
   const childPagesOf = (parentId: string): TreePage[] =>
     [...pages].filter((p) => p.parent_page_id === parentId)
       .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-  /** 唯一全局未分组：所有设计稿里没归组的画板 */
+  /** 唯一全局未分组：所有设计稿里没归组（含 page_id 悬空）的画板。
+   *  排序与画板页 loose 桶逐项对齐：设计稿在 frames 里的出现顺序 → sort_order → 名称，
+   *  保证同一画板在两页列表中的上下位置一致（此前按 file_name 字母序，跨设计稿会错位）。 */
   const globalUngrouped = useMemo(() => {
-    const list = frames.filter((f) => !f.page_id);
+    const fileOrder = new Map<string, number>();
+    frames.forEach((f, i) => {
+      if (!fileOrder.has(f.file_id)) fileOrder.set(f.file_id, i);
+    });
+    const list = frames.filter((f) => !f.page_id || !pageIds.has(f.page_id));
     return [...list].sort(
       (a, b) =>
-        a.file_name.localeCompare(b.file_name) ||
+        (fileOrder.get(a.file_id) ?? 0) - (fileOrder.get(b.file_id) ?? 0) ||
         (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
         a.name.localeCompare(b.name)
     );
-  }, [frames]);
+  }, [frames, pageIds]);
   // 编组展开 key 与项目画布页对齐：编组用 pg.id，未分组统一用 __none:global
   // （此前用 __none:${fid}，与渲染层的 __none:global 对不上——当前画板在未分组时
   //  编组链展开失效，侧栏既不高亮也不滚动，2026-12-06 用户报告）
@@ -567,13 +591,29 @@ export default function ViewerPage() {
   };
 
   // ---------- 侧栏只跟随当前画板：不做 Ctrl/⌘ 多选与 Shift 连选 ----------
+  /** 折叠记忆写回画板页同一份 key，回到画板页时展开状态不丢、两页始终一致 */
+  const persistCollapsed = (open: Set<string>) => {
+    if (!collapseKeyRef.current) return;
+    try {
+      const all = [...new Set([...pages.map((p) => p.id), '__none:global'])];
+      localStorage.setItem(collapseKeyRef.current, JSON.stringify(all.filter((k) => !open.has(k))));
+    } catch {
+      /* 隐私模式下忽略 */
+    }
+  };
   const togglePage = (key: string) =>
     setOpenPages((s) => {
       const n = new Set(s);
       if (n.has(key)) n.delete(key);
       else n.add(key);
+      persistCollapsed(n);
       return n;
     });
+  /** 收起所有编组（含未分组）：与画板页 collapseAll 同语义 */
+  const collapseAllPages = () => {
+    persistCollapsed(new Set());
+    setOpenPages(new Set());
+  };
 
   const toggleFile = (id: string) =>
     setOpenFiles((s) => {
@@ -989,7 +1029,7 @@ export default function ViewerPage() {
                 className="pcanvas-edit-btn sidebar-collapse-all"
                 title="收起所有编组"
                 aria-label="收起所有编组"
-                onClick={() => setOpenPages(new Set())}
+                onClick={() => collapseAllPages()}
               >
                 <CollapseAll />
               </button>
