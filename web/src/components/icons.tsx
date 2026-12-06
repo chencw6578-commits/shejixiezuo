@@ -14,7 +14,7 @@ import {
   ChevronDown as ChevronDownLucide,
   ChevronLeft as ChevronLeftLucide,
   ChevronRight as ChevronRightLucide,
-  ChevronsUpDown as ChevronsUpDownLucide,
+  ChevronsDownUp as ChevronsDownUpLucide,
   Copy as CopyLucide,
   Download as DownloadLucide,
   ExternalLink as ExternalLinkLucide,
@@ -71,7 +71,7 @@ export const Sip = wrap(PipetteLucide);
 export const ChevronRight = wrap(ChevronRightLucide);
 export const ChevronDown = wrap(ChevronDownLucide);
 export const ChevronLeft = wrap(ChevronLeftLucide);
-export const CollapseAll = wrap(ChevronsUpDownLucide);
+export const CollapseAll = wrap(ChevronsDownUpLucide);
 export const Search = wrap(SearchLucide);
 export const Pencil = wrap(PencilLucide);
 export const MoreHorizontal = wrap(MoreHorizontalLucide);
