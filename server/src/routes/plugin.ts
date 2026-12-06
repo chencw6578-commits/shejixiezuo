@@ -608,8 +608,10 @@ pluginRouter.post('/import', async (req, res) => {
 
     await client.query('COMMIT');
 
-    // 画板内容可能已更新，旧的「整板裁剪」缓存失效，下次导出按新图重裁
-    await pool.query(`DELETE FROM assets WHERE file_id = $1 AND source = 'crop'`, [fileId]);
+    // 画板内容可能已更新：整板裁剪（crop）与由旧切图重采样而来的放大缓存（upscaled）
+    // 一并失效，下次导出按新图重新生成——upscaled 是旧真切图内容的衍生缓存，
+    // 不清理的话按非上传倍率下载会永久命中旧内容（用户 12-06 反馈重传后切图仍旧图）。
+    await pool.query(`DELETE FROM assets WHERE file_id = $1 AND source IN ('crop', 'upscaled')`, [fileId]);
 
     // 位图：逐张解码落 storage，超 5MB 只跳过图片、不影响画板与节点
     const storage = await getStorage();
@@ -770,7 +772,11 @@ pluginRouter.post('/slices', async (req, res) => {
       // Figma 节点 id 含 ":" / ";"，Windows 下会被当成 NTFS 流分隔符，必须净化
       const safeId = nodeId.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 90);
       const ext = format.toLowerCase();
-      const key = `files/${fileId}/slices/${safeId}/${scale}x.${ext}`;
+      // 存储路径带内容指纹：重传且内容有变化时产生新 URL，浏览器/Vercel CDN 的旧缓存
+      // 自动作废（Vercel Blob 同路径覆盖不换 URL、默认缓存一个月，旧图会一直命中缓存，
+      // 用户重传后下载到的还是旧切图）；内容没变则 hash 相同、URL 不变，缓存仍然友好。
+      const contentHash = createHash('md5').update(buf).digest('hex').slice(0, 8);
+      const key = `files/${fileId}/slices/${safeId}/${scale}x-${contentHash}.${ext}`;
       const url = await storage.put(key, buf, SLICE_MIME[format]);
       // 同一图层同格式同倍率重复导入时原位替换，不留旧图
       await pool.query(
