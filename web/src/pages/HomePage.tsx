@@ -62,6 +62,14 @@ const MCP_CLIENT_GUIDES: McpClientGuide[] = [
     configHint: '也可写入项目根目录 .mcp.json',
   },
   {
+    id: 'codex', name: 'Codex', glyph: 'X', color: '#10a37f',
+    oauthSteps: [
+      '在项目目录运行 codex mcp add shejixiezuo --url <URL>',
+      '再运行 codex mcp login shejixiezuo 完成授权（CLI 与 IDE 扩展共用同一份配置）',
+    ],
+    configHint: '也可直接写入 ~/.codex/config.toml（或项目 .codex/config.toml），注意 Codex 用 TOML 格式',
+  },
+  {
     id: 'vscode', name: 'VS Code', glyph: 'V', color: '#007acc',
     oauthSteps: ['安装「GitHub Copilot / MCP」扩展后，打开命令面板 MCP: Add Server', '选择 HTTP 类型并填入下方 URL'],
     configHint: '或写入项目根目录 .vscode/mcp.json',
@@ -543,15 +551,19 @@ export default function HomePage() {
   const [mcpTutorialOpen, setMcpTutorialOpen] = useState(false);
 
   // 顶栏 MCP 弹窗：OAuth 2.1 授权，配置里只有 url，令牌由客户端自动获取并随请求发送。
-  const mcpOAuthConfigText = JSON.stringify(
-    {
-      mcpServers: {
-        shejixiezuo: { type: 'http', url: mcpEndpoint },
-      },
-    },
-    null,
-    2
-  );
+  // Codex 用 TOML（~/.codex/config.toml），其余客户端共用 JSON 格式
+  const mcpOAuthConfigText =
+    mcpGuide.id === 'codex'
+      ? `[mcp_servers.shejixiezuo]\nurl = "${mcpEndpoint}"`
+      : JSON.stringify(
+          {
+            mcpServers: {
+              shejixiezuo: { type: 'http', url: mcpEndpoint },
+            },
+          },
+          null,
+          2
+        );
   const copyMcpOAuthConfig = async () => {
     try {
       await navigator.clipboard.writeText(mcpOAuthConfigText);
