@@ -492,6 +492,23 @@ pluginRouter.post('/import', async (req, res) => {
       return next;
     };
 
+    // 画布归位：项目第一个画板落 (0,0)，后续新画板排在项目已有内容右侧（+100px 间距、顶对齐）。
+    // 不再直接采用 Figma 画布原始坐标——画板离 Figma 原点远时，项目画布打开是一片空白（用户 12-06 反馈）。
+    // 重复上传的画板走 UPDATE 分支，canvas_x/canvas_y 保留不动（不覆盖手动拖好的位置）。
+    const CANVAS_GAP = 100;
+    const bbox = await client.query<{ min_x: number | null; min_y: number | null; max_x: number | null }>(
+      `SELECT MIN(COALESCE(fr.canvas_x, fr.x)) AS min_x,
+              MIN(COALESCE(fr.canvas_y, fr.y)) AS min_y,
+              MAX(COALESCE(fr.canvas_x, fr.x) + fr.width) AS max_x
+       FROM frames fr
+       JOIN design_files df ON df.id = fr.file_id
+       WHERE df.project_id = $1`,
+      [projectId]
+    );
+    const hasPlacedContent = bbox.rows[0].max_x !== null;
+    let cursorX = hasPlacedContent ? (bbox.rows[0].max_x as number) + CANVAS_GAP : 0;
+    const cursorY = hasPlacedContent ? bbox.rows[0].min_y ?? 0 : 0;
+
     const nodeRows: unknown[][] = [];
     let nodeCount = 0;
     let frameCount = 0;
@@ -509,10 +526,11 @@ pluginRouter.post('/import', async (req, res) => {
       if (existing.rows[0]) {
         frameFileId = existing.rows[0].file_id;
         const pageSort = await takePageSort();
+        // 重复上传：x/y 同步 Figma 最新坐标（原始位置留档），但 canvas_x/canvas_y 保留不动，
+        // 用户在平台画布上手动拖好的位置不被覆盖（用户 12-06 要求）
         await client.query(
           `UPDATE frames SET name = $2, page_name = $3, page_id = $4, page_sort = $5,
-                  x = $6, y = $7, canvas_x = $8, canvas_y = $9,
-                  width = $10, height = $11, platform = $12, scale = $13
+                  x = $6, y = $7, width = $8, height = $9, platform = $10, scale = $11
            WHERE id = $1`,
           [
             existing.rows[0].id,
@@ -520,8 +538,6 @@ pluginRouter.post('/import', async (req, res) => {
             groupName,
             groupId,
             pageSort,
-            frame.x,
-            frame.y,
             frame.x,
             frame.y,
             frame.width,
@@ -535,6 +551,7 @@ pluginRouter.post('/import', async (req, res) => {
       } else {
         const sortOrder = nextSort.rows[0].next + frameCount;
         const pageSort = await takePageSort();
+        // 新画板画布坐标 = 布局游标（首个 (0,0)，后续依次右排）；x/y 保留 Figma 原始坐标留档
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO frames (file_id, node_id, name, page_name, page_id, page_sort, x, y, canvas_x, canvas_y, width, height, sort_order, platform, scale)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
@@ -547,8 +564,8 @@ pluginRouter.post('/import', async (req, res) => {
             pageSort,
             frame.x,
             frame.y,
-            frame.x,
-            frame.y,
+            cursorX,
+            cursorY,
             frame.width,
             frame.height,
             sortOrder,
@@ -557,6 +574,7 @@ pluginRouter.post('/import', async (req, res) => {
           ]
         );
         frameId = inserted.rows[0].id;
+        cursorX += frame.width + CANVAS_GAP;
       }
       frameCount++;
 

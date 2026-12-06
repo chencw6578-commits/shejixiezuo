@@ -1494,10 +1494,12 @@ export default function ProjectCanvasPage() {
     }
 
     // 全局未分组：画布上不画标题、不画容器，画板直接散落（左侧列表仍保留「未分组」）
-    let minX = 0;
-    let minY = 0;
-    let maxX = 0;
-    let maxY = 0;
+    // 包围盒从实际内容起算，不再强行包含原点 (0,0)——画板带远坐标时 fit 会把
+    // 原点到画板的整块空区域框进视口，打开项目只见空白（用户 12-06 反馈）
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
     for (const p of placed) {
       minX = Math.min(minX, p.px);
       minY = Math.min(minY, p.py);
@@ -1509,6 +1511,10 @@ export default function ProjectCanvasPage() {
       minY = Math.min(minY, b.y);
       maxX = Math.max(maxX, b.x + b.w);
       maxY = Math.max(maxY, b.y + b.h);
+    }
+    // 无任何内容时退回原点基准（fit 对空包围盒有 300×200 最小尺寸兜底）
+    if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
+      minX = 0; minY = 0; maxX = 0; maxY = 0;
     }
     layoutRef.current = { bands, minX, minY, maxX, maxY };
     return { placed, bands, minX, minY, maxX, maxY };
