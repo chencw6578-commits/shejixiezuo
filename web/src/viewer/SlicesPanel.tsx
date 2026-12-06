@@ -33,7 +33,8 @@ export default function SlicesPanel({ fileId, frameId, onClose }: Props) {
   const [loadError, setLoadError] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [format, setFormat] = useState('PNG');
-  const [checkedScales, setCheckedScales] = useState<string[]>(['2', '3']);
+  // 倍率默认全部不勾选（2026-12-06 用户要求）：批量下载前需手动勾选
+  const [checkedScales, setCheckedScales] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 

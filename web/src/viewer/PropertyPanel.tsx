@@ -62,10 +62,9 @@ function ColorRow({ color, label }: { color: ParsedColor; label?: string }) {
 
 export default function PropertyPanel({ frame, nodeCount, selected, coords, fileId, readOnly = false, unit = 'px', onNodeUpdated, onOpenSlices }: Props) {
   const [format, setFormat] = useState('PNG');
-  // 蓝湖式倍率勾选：可同时勾选多个倍率一次导出；默认勾选 2x+3x
-  // （2026-12-06 调研三端主流：iOS 需 @2x/@3x，Android 主流密度 xhdpi(2x)/xxhdpi(3x)，
-  //   Web 用 1x/2x——三端交集取 2x+3x；原默认 3x 按 iOS 旧要求，现改为全端通用）
-  const [checkedScales, setCheckedScales] = useState<string[]>(['2', '3']);
+  // 蓝湖式倍率勾选：可同时勾选多个倍率一次导出；默认全部不勾选
+  // （2026-12-06 用户要求：倍率由用户导出前手动勾选，不预勾任何倍率）
+  const [checkedScales, setCheckedScales] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
   const [error, setError] = useState('');
@@ -82,22 +81,14 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
     setTextCopied(false);
   }, [selected?.node_id]);
 
-  // 切图默认格式/倍率跟随 Figma Export 面板里设置好的预设。
-  // 设计师常把预设打在图标外层容器上，用户点到内部 Vector 时也必须跟随父级标记，
-  // 否则会按默认 2x 把 16.67×15.83 的内部路径裁成 33×32，且四边被切断。
+  // 切图格式跟随 Figma Export 面板里设置好的预设（设计师常把预设打在图标外层容器上，
+  // 点到内部 Vector 时也要跟随父级标记显示正确格式）。
+  // 倍率一律不自动勾选（2026-12-06 用户要求默认全部不勾，导出前手动勾选）
   useEffect(() => {
     const ps = selected?.props?.exportPresets ?? [];
     const anc = selected?.exportPresetAncestor;
-    if (ps.length) {
-      setFormat(ps[0].format);
-      setCheckedScales([String(ps[0].scale)]);
-    } else if (anc) {
-      setFormat(anc.format);
-      setCheckedScales([String(anc.scale)]);
-    } else {
-      setFormat('PNG');
-      setCheckedScales(['3']);
-    }
+    setFormat(ps.length ? ps[0].format : 'PNG');
+    setCheckedScales([]);
   }, [selected?.node_id, selected?.exportPresetAncestor]);
 
   // 倍率分组跟随顶栏单位平台：pt→iOS / dp→Android / px→Web，其它平台分组不再显示
