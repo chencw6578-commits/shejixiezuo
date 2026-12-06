@@ -24,7 +24,7 @@ interface Props {
   readOnly?: boolean;
   /** 文本内容写回后通知外层重新拉取画板数据（让画布同步更新） */
   onNodeUpdated?: () => void;
-  /** 打开「查看所有切图」面板（蓝湖入口：切图导出区块右下角链接） */
+  /** 打开「下载所有切图」面板（蓝湖入口：切图导出区块下方的通栏描边按钮） */
   onOpenSlices?: () => void;
 }
 
@@ -518,11 +518,11 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
         </div>
       )}
 
-      {/* 查看所有切图：画板级功能，不依赖当前选中是否标记切图，保持常显 */}
+      {/* 下载所有切图：画板级功能，不依赖当前选中是否标记切图，保持常显；描边按钮提高辨识度（用户要求） */}
       {onOpenSlices && (
         <div className="prop-section">
-          <button className="open-slices-link" onClick={onOpenSlices} title="查看并勾选下载本画板全部标记切图">
-            查看所有切图
+          <button className="open-slices-btn" onClick={onOpenSlices} title="查看并勾选下载本画板全部标记切图">
+            下载所有切图
           </button>
         </div>
       )}

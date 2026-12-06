@@ -880,8 +880,9 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .export-download { width: 100%; }
 
 /* 「查看所有切图」入口（切图导出区块右下角，蓝湖位置） */
-.open-slices-link { display: block; margin: 8px 4px 0 auto; background: none; border: none; padding: 0; font-size: 12px; color: var(--accent); cursor: pointer; }
-.open-slices-link:hover { text-decoration: underline; }
+/* 下载所有切图入口：通栏描边按钮（accent 边框+文字，与上方实心「导出切图」主次分明、够醒目） */
+.open-slices-btn { display: block; width: 100%; margin-top: 8px; font-weight: 600; color: var(--accent); border-color: var(--accent); background: var(--bg-panel); }
+.open-slices-btn:hover:not(:disabled) { background: var(--state-hover); border-color: var(--accent); }
 
 /* ---------- 查看所有切图滑出面板（蓝湖式：全选+缩略图列表+底部下载配置） ---------- */
 .slices-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 90; }
