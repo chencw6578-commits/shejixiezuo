@@ -62,8 +62,10 @@ function ColorRow({ color, label }: { color: ParsedColor; label?: string }) {
 
 export default function PropertyPanel({ frame, nodeCount, selected, coords, fileId, readOnly = false, unit = 'px', onNodeUpdated, onOpenSlices }: Props) {
   const [format, setFormat] = useState('PNG');
-  // 蓝湖式倍率勾选：可同时勾选多个倍率一次导出；默认勾选 3x（用户 12-06 要求）
-  const [checkedScales, setCheckedScales] = useState<string[]>(['3']);
+  // 蓝湖式倍率勾选：可同时勾选多个倍率一次导出；默认勾选 2x+3x
+  // （2026-12-06 调研三端主流：iOS 需 @2x/@3x，Android 主流密度 xhdpi(2x)/xxhdpi(3x)，
+  //   Web 用 1x/2x——三端交集取 2x+3x；原默认 3x 按 iOS 旧要求，现改为全端通用）
+  const [checkedScales, setCheckedScales] = useState<string[]>(['2', '3']);
   const [exporting, setExporting] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
   const [error, setError] = useState('');
@@ -438,7 +440,7 @@ export default function PropertyPanel({ frame, nodeCount, selected, coords, file
       </div>
 
       {/* 切图导出：只对标记了切图的图层开放（用户 12-06 要求：未标记切图的元素隐藏切图下载）。
-          倍率参考蓝湖交互：勾选列表显示每个倍率下的实际像素尺寸，可多选一次导出，默认勾选 3x。
+          倍率参考蓝湖交互：勾选列表显示每个倍率下的实际像素尺寸，可多选一次导出，默认勾选 2x+3x。
           12-06 追加：标题行与设计标记快捷预设按钮（如 PNG 1x）移除（用户红框指示，与勾选列表重复） */}
       {hasSliceMark && (
         <div className="prop-section">

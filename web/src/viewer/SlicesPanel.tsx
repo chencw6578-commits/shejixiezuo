@@ -16,7 +16,7 @@ interface SliceItem {
   thumb: { url: string; format: string; scale: number; source: string } | null;
 }
 
-/** 蓝湖式倍率勾选：标准点 @1x / 视网膜 @2x / 高清视网膜 @3x，默认勾选 3x（用户 12-06 要求） */
+/** 蓝湖式倍率勾选：标准点 @1x / 视网膜 @2x / 高清视网膜 @3x，默认勾选 2x+3x（三端主流交集，2026-12-06 调研） */
 const SCALE_ROWS = [
   { value: '1', label: '标准点 @1x' },
   { value: '2', label: '视网膜 @2x' },
@@ -33,7 +33,7 @@ export default function SlicesPanel({ fileId, frameId, onClose }: Props) {
   const [loadError, setLoadError] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [format, setFormat] = useState('PNG');
-  const [checkedScales, setCheckedScales] = useState<string[]>(['3']);
+  const [checkedScales, setCheckedScales] = useState<string[]>(['2', '3']);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
