@@ -253,6 +253,22 @@ export default function SharePage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [detail]);
 
+  // 缩放快捷键：与项目画布页完全同款（+ / = / 小键盘加号 放大 ×1.25；- / 小键盘减号 缩小 ÷1.25）
+  useEffect(() => {
+    if (detail) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') {
+        e.preventDefault();
+        zoomCenter(view.zoom * 1.25);
+      } else if (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract') {
+        e.preventDefault();
+        zoomCenter(view.zoom / 1.25);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [detail, view.zoom, zoomCenter]);
+
   // 详情打开时自适应整板
   const fitDetail = useCallback(() => {
     const vp = detailViewportRef.current;
