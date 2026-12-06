@@ -571,7 +571,10 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   cursor: pointer; border-radius: 3px;
 }
-.page-name:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+/* 编组名只是折叠开关（容器，非可选中对象）：不给焦点描边框——
+   点击展开后 outline 残留在编组名上，用户要求去掉（2026-12-06）。
+   覆盖本条旧规则与全局 :focus-visible 兜底描边；键盘焦点仍由展开箭头按钮承担 */
+.page-name:focus-visible { outline: none; }
 /* 编组名前的文件图标（Remix 线性图标，16px 与展开箭头 / 全站默认一致） */
 .page-group-icon { flex: none; width: 16px; height: 16px; vertical-align: -3px; margin-right: 5px; color: var(--text-dim); }
 /* 画板标题前的图片图标：与编组文件夹同尺寸（16px，用户 11-12 要求放大），与行内文字同色系、垂直居中 */
