@@ -104,15 +104,17 @@ export const Copy = wrap(CopyLucide);
 export const ExternalLink = wrap(ExternalLinkLucide);
 
 /* ---------- 多选画板对齐 / 等间距 ----------
-   lucide 无与 Remix align-item-* 完全同名者，语义映射：
-   左/水平居中/右 → AlignStart/Center/EndHorizontal
-   上/垂直居中/下 → AlignStart/Center/EndVertical
+   Lucide 命名规则：Horizontal/Vertical 指「对齐线」的方向——
+   Horizontal = 横线（顶部/垂直居中/底部对齐），Vertical = 竖线（左/水平居中/右对齐）。
+   之前按直觉接反过一次（左对齐显示了顶对齐图标），勿回退：
+   左/水平居中/右 → AlignStart/Center/EndVertical
+   上/垂直居中/下 → AlignStart/Center/EndHorizontal
    等距（水平/垂直）→ AlignHorizontalDistributeCenter / AlignVerticalDistributeCenter */
-export const AlignFrameLeft = wrap(AlignStartHorizontalLucide);
-export const AlignFrameHCenter = wrap(AlignCenterHorizontalLucide);
-export const AlignFrameRight = wrap(AlignEndHorizontalLucide);
-export const AlignFrameTop = wrap(AlignStartVerticalLucide);
-export const AlignFrameVCenter = wrap(AlignCenterVerticalLucide);
-export const AlignFrameBottom = wrap(AlignEndVerticalLucide);
+export const AlignFrameLeft = wrap(AlignStartVerticalLucide);
+export const AlignFrameHCenter = wrap(AlignCenterVerticalLucide);
+export const AlignFrameRight = wrap(AlignEndVerticalLucide);
+export const AlignFrameTop = wrap(AlignStartHorizontalLucide);
+export const AlignFrameVCenter = wrap(AlignCenterHorizontalLucide);
+export const AlignFrameBottom = wrap(AlignEndHorizontalLucide);
 export const DistributeH = wrap(AlignHorizontalDistributeCenterLucide);
 export const DistributeV = wrap(AlignVerticalDistributeCenterLucide);
