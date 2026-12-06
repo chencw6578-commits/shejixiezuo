@@ -648,7 +648,10 @@ pluginRouter.post('/import', async (req, res) => {
       // 无损 WebP：与 importFile.ts 缩略图链路同一编码层（像素逐字节一致，吸管安全；
       // sharp 不可用时回退 PNG）。此前这里硬编码 PNG，是「插件导入缩略图未省空间」的根因。
       const encoded = await encodeThumbnail(buf);
-      const key = `files/${targetFileId}/frames/${nodeId}@${scale}x.${encoded.ext}`;
+      // key 加内容指纹（与切图 778 行同款）：重传后内容变了 URL 必变，绕开 Vercel Blob
+      // 同路径覆盖 + 一个月长缓存的「显示旧设计稿」问题；内容没变 URL 不变，不浪费缓存。
+      const contentHash = createHash('md5').update(buf).digest('hex').slice(0, 8);
+      const key = `files/${targetFileId}/frames/${nodeId}@${scale}x-${contentHash}.${encoded.ext}`;
       const url = await storage.put(key, encoded.data, encoded.contentType);
       await pool.query('UPDATE frames SET thumb_url = $2 WHERE id = $1', [frameRow.rows[0].id, url]);
       await pool.query(

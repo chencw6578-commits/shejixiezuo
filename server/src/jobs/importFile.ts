@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { createHash } from 'node:crypto';
 import { pool } from '../db.js';
 import { enqueue } from '../queue.js';
 import {
@@ -325,7 +326,10 @@ async function generateThumbnails(
             // 无损 WebP：体积较 PNG 省约 60%，像素逐字节一致（像素吸管取色不受影响）。
             // 读侧前端直接用 URL，无需改动；历史 PNG 缩略图继续按原 URL 正常显示。
             const encoded = await encodeThumbnail(buf);
-            const key = `files/${fileId}/frames/${f.nodeId}@${scale}x.${encoded.ext}`;
+            // key 加内容指纹（与 plugin.ts 切图/缩略图同款）：重传后 URL 必变，绕开
+            // Vercel Blob 同路径覆盖 + 长缓存的「显示旧设计稿」问题。
+            const contentHash = createHash('md5').update(buf).digest('hex').slice(0, 8);
+            const key = `files/${fileId}/frames/${f.nodeId}@${scale}x-${contentHash}.${encoded.ext}`;
             const storedUrl = await storage.put(key, encoded.data, encoded.contentType);
             await pool.query('UPDATE frames SET thumb_url = $2 WHERE file_id = $1 AND node_id = $3', [
               fileId, storedUrl, f.nodeId,

@@ -16,6 +16,7 @@
  *  5. 先写新对象 → 改库 → 保留旧对象，任何一步失败都不会让主图指向空地址。
  */
 import sharp from 'sharp';
+import { createHash } from 'node:crypto';
 import { pool } from '../db.js';
 import { type Storage } from '../storage/index.js';
 import { loadStoredAsset, hasVisiblePixels } from '../export/crop.js';
@@ -286,7 +287,9 @@ export async function repairFrameThumb(
       .png()
       .toBuffer();
     const encoded = await encodeThumbnail(composed);
-    const key = `files/${fileId}/frames/${frame.id}@repaired.${encoded.ext}`;
+    // key 加内容指纹：修复重建的主图内容变了 URL 必变，绕开 Blob 同路径覆盖 + 长缓存
+    const contentHash = createHash('md5').update(composed).digest('hex').slice(0, 8);
+    const key = `files/${fileId}/frames/${frame.id}@repaired-${contentHash}.${encoded.ext}`;
     const newUrl = await storage.put(key, encoded.data, encoded.contentType);
     await pool.query('UPDATE frames SET thumb_url = $1 WHERE id = $2 AND file_id = $3', [newUrl, frameId, fileId]);
     return {
