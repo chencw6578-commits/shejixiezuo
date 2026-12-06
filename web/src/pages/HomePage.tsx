@@ -1681,7 +1681,7 @@ export default function HomePage() {
                   <div className="mcp-tutorial">
                     <p className="mcp-method-title">工具链使用步骤</p>
                     <p>连接成功后，在 AI 工具里按下面的顺序逐步定位画板、直接拿规格与 CSS 开发：</p>
-                    <pre><code>{'list_projects → list_files → list_frames\n→ get_frame_tree / get_node\n→ get_design_tokens / get_image'}</code></pre>
+                    <pre><code>{'list_projects → list_files → list_frames\n→ get_frame_tree（已标注切图）/ get_node\n→ list_assets 批量拿切图 / get_assets 单图层\n→ get_design_tokens / get_image'}</code></pre>
                   </div>
                 )}
               </div>

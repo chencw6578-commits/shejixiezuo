@@ -25,6 +25,8 @@ interface ToolResult {
 export interface McpCtx {
   teamId: string | null;
   scope: 'all' | 'team';
+  /** 请求来源站点（如 https://shili.example.com）：把相对资源 URL 拼成 AI 客户端可直接下载的绝对地址 */
+  origin?: string | null;
 }
 export const EMPTY_CTX: McpCtx = { teamId: null, scope: 'all' };
 
@@ -36,6 +38,12 @@ const text = (t: string, isError = false): ToolResult => ({
   content: [{ type: 'text', text: t }],
   ...(isError ? { isError: true } : {}),
 });
+
+/** 相对资源 URL → 绝对地址（AI 客户端可直接 GET 下载落盘）；已是绝对地址或无 origin 时原样返回 */
+function absUrl(url: string, ctx: McpCtx): string {
+  if (!url || !url.startsWith('/') || !ctx?.origin) return url;
+  return ctx.origin.replace(/\/$/, '') + url;
+}
 
 // ---------- 输入 Schema（JSON Schema 子集） ----------
 
@@ -81,6 +89,44 @@ async function frameNodes(fileId: string, frameId: string): Promise<NodeRow[]> {
     [fileId, frameId]
   );
   return rows;
+}
+
+// ---------- 切图资产 ----------
+
+interface AssetRow {
+  node_id: string;
+  name: string | null;
+  format: string;
+  scale: number;
+  width: number | null;
+  height: number | null;
+  url: string;
+  source: string;
+  created_at: string | Date;
+}
+
+/** 切图来源优先级：插件真实导出 > 上采样 > 整板裁剪 > 服务端近似渲染 */
+const ASSET_SOURCE_RANK: Record<string, number> = { figma: 4, upscaled: 3, crop: 2, render: 1 };
+
+/**
+ * 整板切图清单：同一图层可能存多条记录（不同格式/倍率/来源），
+ * 每个图层只保留最优一条——来源优先，其次更高倍率，再新者。get_frame_tree 标注与 list_assets 共用。
+ */
+async function bestAssetByNode(fileId: string, frameId: string): Promise<Map<string, AssetRow>> {
+  const { rows } = await pool.query<AssetRow>(
+    `SELECT node_id, name, format, scale, width, height, url, source, created_at
+     FROM assets WHERE file_id = $1 AND frame_id = $2`,
+    [fileId, frameId]
+  );
+  const rank = (a: AssetRow) => (ASSET_SOURCE_RANK[a.source] ?? 0) * 1000 + a.scale * 10;
+  const best = new Map<string, AssetRow>();
+  for (const r of rows) {
+    const cur = best.get(r.node_id);
+    if (!cur || rank(r) > rank(cur) || (rank(r) === rank(cur) && new Date(r.created_at) > new Date(cur.created_at))) {
+      best.set(r.node_id, r);
+    }
+  }
+  return best;
 }
 
 function cssColor(c: unknown): string | null {
@@ -215,8 +261,8 @@ function specOf(n: NodeRow) {
   return spec;
 }
 
-/** 图层规格附带已导出的切图 URL，AI 无需再猜图标资源是否存在。 */
-async function specWithAssets(fileId: string, nodeId: string, spec: Record<string, unknown>) {
+/** 图层规格附带已导出的切图 URL（绝对地址，可直接下载落盘），AI 无需再猜图标资源是否存在。 */
+async function specWithAssets(fileId: string, nodeId: string, spec: Record<string, unknown>, ctx: McpCtx) {
   const { rows } = await pool.query<{
     id: string; url: string; format: string; scale: number; source: string; name: string | null;
   }>(
@@ -224,11 +270,16 @@ async function specWithAssets(fileId: string, nodeId: string, spec: Record<strin
      WHERE file_id = $1 AND node_id = $2 ORDER BY created_at DESC LIMIT 8`,
     [fileId, nodeId]
   );
-  return json({ ...spec, assets: rows });
+  return json({ ...spec, assets: rows.map((r) => ({ ...r, url: absUrl(r.url, ctx) })) });
 }
 
-/** 紧凑图层树（省略填充细节，只保留结构 + 几何 + 名称，用于理解布局）。根 = parent_id 为 NULL 或画板自身 node_id 的图层 */
-function treeOf(rows: NodeRow[], frameNodeId: string | null): unknown {
+/**
+ * 紧凑图层树（省略填充细节，只保留结构 + 几何 + 名称，用于理解布局）。
+ * 根 = parent_id 为 NULL 或画板自身 node_id 的图层。
+ * 有已导出切图的图层直接附 asset（绝对 URL + 格式 + 倍率 + 来源）：
+ * AI 靠树理解布局时就能看到真实切图存在，不会用图标库近似替代。
+ */
+function treeOf(rows: NodeRow[], frameNodeId: string | null, assets: Map<string, AssetRow>, ctx: McpCtx): unknown {
   const byParent = new Map<string | null, NodeRow[]>();
   for (const n of rows) {
     const k = n.parent_id;
@@ -256,6 +307,8 @@ function treeOf(rows: NodeRow[], frameNodeId: string | null): unknown {
       if (bg) o.fill = bg;
       if (Number(n.props?.cornerRadius) > 0) o.radius = n.props.cornerRadius;
     }
+    const a = assets.get(n.node_id);
+    if (a) o.asset = { url: absUrl(a.url, ctx), format: a.format, scale: a.scale, source: a.source };
     const kids = byParent.get(n.node_id);
     if (kids && kids.length > 0) o.children = kids.map(build);
     return o;
@@ -446,7 +499,8 @@ export const TOOLS: McpTool[] = [
       const rows = await frameNodes(meta.file_id, frameId);
       return json({
         frame: { id: frameId, name: meta.name, width: meta.width, height: meta.height },
-        tree: treeOf(rows, meta.node_id),
+        tree: treeOf(rows, meta.node_id, await bestAssetByNode(meta.file_id, frameId), ctx),
+        note: '带 asset 字段的图层有已导出切图（url 为绝对地址，可直接下载落盘）；批量取全画板切图用 list_assets。',
       });
     },
   },
@@ -475,7 +529,7 @@ export const TOOLS: McpTool[] = [
       const nodeName = typeof args.nodeName === 'string' ? args.nodeName.trim() : '';
       if (nodeId) {
         const n = rows.find((r) => r.node_id === nodeId);
-        return n ? await specWithAssets(meta.file_id, nodeId, specOf(n)) : text(`图层不存在: ${nodeId}`, true);
+        return n ? await specWithAssets(meta.file_id, nodeId, specOf(n), ctx) : text(`图层不存在: ${nodeId}`, true);
       }
       if (nodeName) {
         const kw = nodeName.toLowerCase();
@@ -487,7 +541,7 @@ export const TOOLS: McpTool[] = [
             matches: hits.map((h) => ({ id: h.node_id, name: h.name, type: h.type })),
           });
         }
-        return await specWithAssets(meta.file_id, hits[0].node_id, specOf(hits[0]));
+        return await specWithAssets(meta.file_id, hits[0].node_id, specOf(hits[0]), ctx);
       }
       return text('请提供 nodeId 或 nodeName', true);
     },
@@ -571,7 +625,7 @@ export const TOOLS: McpTool[] = [
         const asset = await resolveSliceAsset(fm.file_id, nodeId, format, scale, n.name ?? undefined);
         const base = (n.name ?? nodeId).replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'asset';
         return json({
-          url: asset.url,
+          url: absUrl(asset.url, ctx),
           fileName: `${base}.${format.toLowerCase()}`,
           format: asset.format,
           scale: asset.scale,
@@ -584,6 +638,57 @@ export const TOOLS: McpTool[] = [
       } catch (err) {
         return text(err instanceof Error ? err.message : String(err), true);
       }
+    },
+  },
+  {
+    name: 'list_assets',
+    description:
+      '批量获取某画板全部已导出切图（一次拿齐所有图标/插图/Logo 的可下载 URL，整板只调一次）。' +
+      '每个图层返回最优一条（figma=插件真实导出 > upscaled > crop > render），含绝对下载 URL、图层名与几何。' +
+      '开发页面前先调本工具把真实切图落盘到项目资源目录再引用；禁止用图标库或手绘近似替代。',
+    inputSchema: {
+      type: 'object',
+      properties: { frameId: str('画板 id，来自 list_frames') },
+      required: ['frameId'],
+    },
+    async run(args, ctx) {
+      const frameId = need(args.frameId, 'frameId');
+      const fm = (
+        await pool.query<{ file_id: string }>('SELECT file_id FROM frames WHERE id = $1', [frameId])
+      ).rows[0];
+      if (!fm) return text(`画板不存在: ${frameId}`, true);
+      await assertScope(fm.file_id, ctx);
+      const best = await bestAssetByNode(fm.file_id, frameId);
+      if (best.size === 0) {
+        return text(
+          '该画板还没有已导出的切图。请在 Figma 插件里重新导出一次设计稿（v1.9.2+），' +
+            '或用 get_assets 按图层逐个生成。'
+        );
+      }
+      // 补充节点几何：切图记录可能没有宽高，用图层自身尺寸兜底
+      const { rows: nodeRows } = await pool.query<{ node_id: string; name: string | null; width: number; height: number }>(
+        'SELECT node_id, name, width, height FROM nodes WHERE file_id = $1 AND frame_id = $2',
+        [fm.file_id, frameId]
+      );
+      const nodeMap = new Map(nodeRows.map((r) => [r.node_id, r]));
+      const list = [...best.values()].map((a) => {
+        const nm = nodeMap.get(a.node_id);
+        return {
+          nodeId: a.node_id,
+          name: a.name ?? nm?.name ?? a.node_id,
+          url: absUrl(a.url, ctx),
+          format: a.format,
+          scale: a.scale,
+          w: nm?.width ?? a.width,
+          h: nm?.height ?? a.height,
+          source: a.source,
+        };
+      });
+      return json({
+        count: list.length,
+        assets: list,
+        note: '把 url 对应的文件下载保存到项目资源目录（如 src/assets/），代码中引用该文件；不要改用图标库或手绘近似。',
+      });
     },
   },
 ];

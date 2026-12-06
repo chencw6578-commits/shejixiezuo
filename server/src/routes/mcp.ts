@@ -117,9 +117,11 @@ mcpRouter.post('/mcp', async (req: Request, res: Response) => {
     return;
   }
   const messages = Array.isArray(body) ? body : [body];
+  // 附带请求来源站点：切图等资源 URL 拼成绝对地址，AI 客户端拿到后可直接下载落盘
+  const fullCtx: McpCtx = { ...ctx, origin: publicOrigin(req) };
   const responses = [];
   for (const msg of messages) {
-    const r = await handleRpcMessage(msg as Parameters<typeof handleRpcMessage>[0], ctx);
+    const r = await handleRpcMessage(msg as Parameters<typeof handleRpcMessage>[0], fullCtx);
     if (r) responses.push(r);
   }
   if (responses.length === 0) {
