@@ -168,7 +168,7 @@ export default function ViewerPage() {
       setOpenFiles(new Set(fileNodes.map((x) => x.id)));
       const keys = new Set<string>();
       treePages.forEach((p) => keys.add(p.id));
-      treeFrames.filter((x) => !x.page_id).forEach((x) => keys.add(`__none:${x.file_id}`));
+      if (treeFrames.some((x) => !x.page_id)) keys.add('__none:global');
       setOpenPages(keys);
     } else {
       setOpenFiles((s) => new Set([...s, ...fileNodes.map((x) => x.id)]));
@@ -184,7 +184,7 @@ export default function ViewerPage() {
         chain.push(p.id);
         p = p.parent_page_id ? byId.get(p.parent_page_id) : undefined;
       }
-      if (!cur.page_id) chain.push(`__none:${cur.file_id}`);
+      if (!cur.page_id) chain.push('__none:global');
       if (chain.length) setOpenPages((s) => new Set([...s, ...chain]));
     }
   };
@@ -262,7 +262,10 @@ export default function ViewerPage() {
         a.name.localeCompare(b.name)
     );
   }, [frames]);
-  const filePageKey = (fid: string, pageId: string | null) => pageId ?? `__none:${fid}`;
+  // 编组展开 key 与项目画布页对齐：编组用 pg.id，未分组统一用 __none:global
+  // （此前用 __none:${fid}，与渲染层的 __none:global 对不上——当前画板在未分组时
+  //  编组链展开失效，侧栏既不高亮也不滚动，2026-12-06 用户报告）
+  const filePageKey = (fid: string, pageId: string | null) => pageId ?? '__none:global';
   const draggingIds = () => (dragFrameId ? [dragFrameId] : []);
   const draggingIdsFor = (fid: string) =>
     draggingIds().filter((id) => frames.find((f) => f.id === id)?.file_id === fid);
