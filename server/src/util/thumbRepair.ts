@@ -11,7 +11,8 @@
  *  1. 空白闸门：任一目标切图全透明（无可见像素）→ 整份中止，不写任何数据，
  *     把问题退回 Figma 源头修复（避免拿一张同样空白的切图去「补」空白）。
  *  2. 只补「带 export 标记」的图层（与画布虚线框/批量切图同一口径），不碰散图。
- *  3. 坐标用实测整板倍率（解码宽 / frame.width），不依赖可能写错的 frames.scale。
+ *  3. 坐标倍率由 resolveBoardScale 判定（只认整数倍或≈1x），不依赖可能写错的
+ *     frames.scale；倍率不可信时放弃补洞（主图带留白时按比值缩放会把切图推偏成重影）。
  *  4. 幂等：已修复过的画板（thumb_url 指向 @repaired 对象）默认跳过。
  *  5. 先写新对象 → 改库 → 保留旧对象，任何一步失败都不会让主图指向空地址。
  */
@@ -241,6 +242,39 @@ export function splitTargetsByOverlay(
 }
 
 /**
+ * 由「整板图尺寸 + 画板尺寸」推断像素倍率。
+ *
+ * 关键教训（2026-12-08 用户报「重新上传后图标变多」）：主图尺寸并不总是
+ * 画板尺寸的整数倍。Figma 导出 / 服务端出图都可能在四周留 12~24px 空白，
+ * 此时 boardWidth/frame.width 会得到 1.064 这种非整数「倍率」。直接拿来乘
+ * 坐标，切图就会被推到 x*1.064、y*1.064 —— 相当于把同一内容画到偏右下 6.4%
+ * 的位置，视觉上就是「图标/文字变多、错位重影」（实测偏移正是坐标的 6.4%）。
+ *
+ * 因此只接受两种可信倍率：
+ *  1. 整数倍率（1x/2x/3x/4x…），允许 3% 误差；
+ *  2. 两轴都接近 1 且偏差 < 15% —— 视为同一尺寸（导出留白），倍率取 1。
+ * 其余情况返回 null：宁可放弃补洞，也不能把整张主图贴坏。
+ */
+export function resolveBoardScale(
+  boardWidth: number,
+  boardHeight: number,
+  frameWidth: number,
+  frameHeight: number
+): number | null {
+  if (!(boardWidth > 0) || !(boardHeight > 0) || !(frameWidth > 0) || !(frameHeight > 0)) return null;
+  const rx = boardWidth / frameWidth;
+  const ry = boardHeight / frameHeight;
+  const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+  const snapped = Math.round((rx + ry) / 2);
+  if (snapped >= 1 && near(rx, snapped, snapped * 0.03) && near(ry, snapped, snapped * 0.03)) {
+    return snapped;
+  }
+  // 非整数但两轴都贴近 1：主图带留白（如 399×824 对 375×812），按 1x 定位
+  if (near(rx, 1, 0.15) && near(ry, 1, 0.15)) return 1;
+  return null;
+}
+
+/**
  * 合成单张画板。返回该画板的处理报告；任何异常收敛为 status='failed'，不影响其他画板。
  */
 export async function repairFrameThumb(
@@ -314,10 +348,15 @@ export async function repairFrameThumb(
   } catch (err) {
     return { frameId, frameName: frame.name, status: 'failed', patched: 0, targets: targets.length, reason: `主图读取失败：${err instanceof Error ? err.message : String(err)}` };
   }
-  // 实测倍率：不依赖 frames.scale（历史数据可能写错）
-  const scale = boardMeta.width / frame.width;
-  if (!(scale > 0) || !Number.isFinite(scale)) {
-    return { frameId, frameName: frame.name, status: 'failed', patched: 0, targets: targets.length, reason: '整板倍率计算失败' };
+  // 实测倍率：不依赖 frames.scale（历史数据可能写错），但必须过 resolveBoardScale——
+  // 主图带留白时 boardWidth/frame.width 会得到 1.064 这类假倍率，直接乘坐标会把
+  // 切图整体推偏（实测偏移正好是坐标的 6.4%），形成「图标/文字变多」的重影。
+  const scale = resolveBoardScale(boardMeta.width, boardMeta.height, frame.width, frame.height);
+  if (scale === null) {
+    return {
+      frameId, frameName: frame.name, status: 'skipped', patched: 0, targets: targets.length,
+      reason: `主图尺寸 ${boardMeta.width}×${boardMeta.height} 与画板 ${Math.round(frame.width)}×${Math.round(frame.height)} 不成整数倍，无法安全定位切图，已放弃补洞`,
+    };
   }
 
   // ---- 空白闸门 ----
