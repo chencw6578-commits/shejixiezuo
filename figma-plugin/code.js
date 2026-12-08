@@ -3,7 +3,7 @@
  * 沙箱里没有 DOM / fetch：网络请求全部由 ui.html 的 iframe 发出；
  * 这里只负责读画板、导出 JSON、按倍率导出 PNG（base64）与读写 clientStorage 偏好。
  */
-const PLUGIN_VERSION = '1.9.2';
+const PLUGIN_VERSION = '1.10.0';
 const BUILD_DATE = '2026-12-05';
 const SCHEMA_VERSION = 1;
 const PREFS_KEY = 'designhub-plugin-prefs';
@@ -17,6 +17,9 @@ const TOKEN_KEY = 'designhub-token';
 // ⚠️ id 一旦确定就不能改：改了等于换了一个插件，clientStorage 里的旧数据全部读不到。
 const PLUGIN_ID = '1800000000000000001';
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+// 整板主图的软上限：base64 后体积 ×1.33，还要给画板 JSON / 切图留出请求体余量，
+// 超过就降倍率重导，保证「一定有主图」比「主图更清晰」重要得多
+const BOARD_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
 const ARTBOARD_TYPES = ['FRAME', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE'];
 
 // 不同阶段给 UI 不同的「静默上限」：读取节点 30 秒 / 单张切图 90 秒 / 单板上传 60 秒。
@@ -565,18 +568,31 @@ async function exportBoard(boardId, scale, includeImage, includeSlices, ctx) {
   let imageBytes = 0;
   let imageSkipped = null;
   if (includeImage) {
-    const label = '第 ' + (index + 1) + ' / ' + (ctx.total || 1) + ' 张：' + node.name +
-      '（' + Math.round(node.width) + '×' + Math.round(node.height) + ' @' + scale + 'x）';
+    // 整板位图只管画布主图/缩略图，2x 封顶已经足够清晰；过去直接跟用户选的切图倍率
+    // （常选 4x），大画板 PNG 轻松逼近 5MB 单图上限，一旦超限整张主图被丢弃 →
+    // 平台没有主图，只能退到矢量近似，描边图标被画成色块、线条互相叠压，
+    // 看起来就是「图标变多、混乱」（2026-12-08 用户反馈）。
+    // 现在：2x 封顶，仍超 3MB（base64 后要过平台 4.5MB 请求体上限）再降 1x 重试一次。
+    const boardScale = Math.min(scale, 2);
+    const boardLabel = '第 ' + (index + 1) + ' / ' + (ctx.total || 1) + ' 张：' + node.name +
+      '（' + Math.round(node.width) + '×' + Math.round(node.height) + ' @' + boardScale + 'x）';
     // 先在导出前发一条：UI 立刻显示「正在导出第 N 张（1229×883 @2x）…」
-    postProgress(ctx, 'images', index, '正在导出' + label + '…', SILENCE_IMAGE_MS);
+    postProgress(ctx, 'images', index, '正在导出' + boardLabel + '…', SILENCE_IMAGE_MS);
     await nextTask();
 
     const tExport = nowMs();
-    try {
-      const bytes = await exportWithWatchdog(node, {
+    const exportBoardPng = (sc) =>
+      exportWithWatchdog(node, {
         format: 'PNG',
-        constraint: { type: 'SCALE', value: scale },
-      }, ctx, '整板位图（PNG @' + scale + 'x）', BOARD_IMAGE_EXPORT_TIMEOUT_MS);
+        constraint: { type: 'SCALE', value: sc },
+      }, ctx, '整板位图（PNG @' + sc + 'x）', BOARD_IMAGE_EXPORT_TIMEOUT_MS);
+    try {
+      let bytes = await exportBoardPng(boardScale);
+      if (bytes.length > BOARD_IMAGE_MAX_BYTES && boardScale > 1) {
+        // 主图不能因为「太大」就丢：降倍率再导一次，缩略图/画布主图 1x 也远好过没有
+        postProgress(ctx, 'images', index, '整板图偏大，降为 1x 重导…', SILENCE_IMAGE_MS);
+        bytes = await exportBoardPng(1);
+      }
       timings.exportMs = nowMs() - tExport;
       imageBytes = bytes.length;
       if (bytes.length > MAX_IMAGE_BYTES) {
@@ -591,7 +607,7 @@ async function exportBoard(boardId, scale, includeImage, includeSlices, ctx) {
       imageSkipped = `位图导出失败：${err instanceof Error ? err.message : String(err)}`;
     }
     postProgress(ctx, 'images', index + 1,
-      '已导出' + label + '（' + timings.exportMs + 'ms）', SILENCE_NODES_MS);
+      '已导出' + boardLabel + '（' + timings.exportMs + 'ms）', SILENCE_NODES_MS);
   }
 
   // 逐图层高清切图：矢量元素导真矢量 SVG，位图/矢量统一导 4x PNG（降采样永远比放大清晰）

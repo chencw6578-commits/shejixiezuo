@@ -747,6 +747,15 @@ export default function Canvas({
         }
       }}
     >
+      {showVector && (
+        /* 没有整板主图时的显式提示：矢量层只是 CSS 近似，描边图标/裁剪/层级都还原不了，
+           用户会误以为「平台把设计稿改坏了」。放在画布容器层（不在 artboard 内）：
+           固定在视角顶部，不随画板平移缩放。 */
+        <div className="canvas-nothumb-tip" role="status">
+          该画板没有整板预览图，当前按图层近似显示（图标、裁剪可能和设计稿不一致）。
+          请在 Figma 插件里重新上传这张画板（插件已保证整板图必定上传）。
+        </div>
+      )}
       <div
         className="artboard"
         data-bg="1"

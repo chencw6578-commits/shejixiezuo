@@ -667,6 +667,15 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .canvas-container.space-pan { cursor: grab; }
 .canvas-container.space-pan:active { cursor: grabbing; }
 .canvas-container:active { cursor: grabbing; }
+/* 无整板主图时的兜底提示：固定在画布顶部居中，不拦截画布交互 */
+.canvas-nothumb-tip {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 30; max-width: min(560px, calc(100% - 32px));
+  padding: 8px 12px; border-radius: 8px;
+  border: 1px solid #f0c36d; background: #fff7e6; color: #874d00;
+  font-size: 12px; line-height: 1.55; pointer-events: none;
+  box-shadow: 0 4px 14px rgba(17, 24, 39, 0.10);
+}
 
 /* 项目画布页画布：铺满整个页面含顶栏区域（用户指定）——
    绝对定位锚定 .viewer（100vh 全域），无边距无圆角；
