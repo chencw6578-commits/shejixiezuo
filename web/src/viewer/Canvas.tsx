@@ -578,6 +578,39 @@ export default function Canvas({
     () => nodes.filter((n) => (n.props?.exportPresets?.length ?? 0) > 0),
     [nodes]
   );
+  /**
+   * 重绘（该画板没有整板主图）时的去重。
+   *
+   * 切图是「扁平化」的：某层一旦有 render_url，它的切图已经包含全部子孙内容
+   * （典型：Figma 把「房子图标 + 我发布的」打成一张 82×20 的整块切图）。
+   * 而旧逻辑对每个节点各画一次，于是同样的文字/图标先由位图画一遍、再由子
+   * 节点画第二遍——笔画边缘叠加变厚，看起来就是「上传后字体莫名变粗」「图标
+   * 变多混乱」。这里筛掉祖先链上已有切图的节点，只保留最上层的位图。
+   */
+  const vectorNodes = useMemo(() => {
+    const coveredMemo = new Map<string, boolean>();
+    const isCovered = (n: LayerNode): boolean => {
+      const chain: string[] = [];
+      let cur = n.parent_id ? nodeById.get(n.parent_id) : undefined;
+      let res = false;
+      while (cur) {
+        const hit = coveredMemo.get(cur.node_id);
+        if (hit !== undefined) {
+          res = hit;
+          break;
+        }
+        chain.push(cur.node_id);
+        if (cur.render_url) {
+          res = true;
+          break;
+        }
+        cur = cur.parent_id ? nodeById.get(cur.parent_id) : undefined;
+      }
+      for (const id of chain) coveredMemo.set(id, res);
+      return res;
+    };
+    return nodes.filter((n) => !isCovered(n));
+  }, [nodes, nodeById]);
   const fmt = useCallback(
     (a: LayerNode): Rect => ({ x: a.x, y: a.y, w: a.width, h: a.height }),
     []
@@ -794,7 +827,7 @@ export default function Canvas({
         {showVector && (
           /* 图层模式：按节点数据 CSS 近似渲染，仅用于查看图层颜色/文字（图片填充与矢量图标无法还原） */
           <div className="artboard-vector" data-render="nodes" aria-hidden="true">
-            {nodes.map((n) => (
+            {vectorNodes.map((n) => (
               <div
                 key={n.node_id}
                 data-node-id={n.node_id}

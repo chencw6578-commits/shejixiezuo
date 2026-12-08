@@ -42,6 +42,8 @@ export interface FrameRepairReport {
   blankSkipped?: number;
   /** 因「上层有遮挡」被跳过的目标：贴回会盖住叠在它上面的内容（如 banner 上的 Tab 栏） */
   overlaySkipped?: string[];
+  /** 因「整板图该处已有内容」被跳过的目标：再贴一次就是图标/文字重影 */
+  existingSkipped?: string[];
   reason?: string;
 }
 
@@ -89,23 +91,97 @@ export interface CompositeInput {
 }
 
 export interface CompositePlan {
-  layers: { input: Buffer; left: number; top: number }[];
+  layers: { input: Buffer; left: number; top: number; name: string }[];
   blankNames: string[];
+  /** 整板图该处「已经有内容」而跳过的目标（贴回会造成重影） */
+  existingNames: string[];
   failedNames: string[];
+}
+
+export interface PlainCheckOptions {
+  /** 与区域主色相差多少（单通道最大差，0-255）算作「有内容」像素 */
+  tolerance?: number;
+  /** 「有内容」像素占比超过该比例即判定区域非空白 */
+  noiseRatio?: number;
+}
+
+/**
+ * 判断整板图上某个矩形区域是否「空白 / 单色」。
+ *
+ * 用途：补洞只能贴到真正的空洞上。若整板图该处已经画着内容（典型：插件把
+ * 「图标 + 文字」当整块切图导出，整板图本身也正常渲染了这段内容），再贴一次
+ * 就是同一内容画两遍——文字笔画叠加变厚（看起来「莫名加粗」）、图标叠出多份。
+ * 所以贴回前必须先问：这块地方现在是空的吗？
+ *
+ * 判定：区域内非透明像素相对均值的单通道偏离 > tolerance 的比例超过
+ * noiseRatio 就认为「有内容」。整块透明（真空洞）或无透明像素偏离（纯色底）
+ * 都算空白。小图标（约占 bbox 4%）也能被识别出来。
+ */
+export async function regionLooksPlain(
+  board: Buffer,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  opts: PlainCheckOptions = {}
+): Promise<boolean> {
+  const tolerance = opts.tolerance ?? 28;
+  const noiseRatio = opts.noiseRatio ?? 0.015;
+  const meta = await sharp(board).metadata();
+  const bw = meta.width ?? 0;
+  const bh = meta.height ?? 0;
+  if (!bw || !bh) return true;
+  const x = Math.max(0, Math.round(left));
+  const y = Math.max(0, Math.round(top));
+  const w = Math.min(Math.round(width), bw - x);
+  const h = Math.min(Math.round(height), bh - y);
+  if (w <= 0 || h <= 0) return true; // 完全落在画板外：没有内容可覆盖
+  const { data, info } = await sharp(board)
+    .extract({ left: x, top: y, width: w, height: h })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const ch = info.channels;
+  const total = info.width * info.height;
+  if (!total) return true;
+  let sr = 0, sg = 0, sb = 0, opaque = 0;
+  for (let i = 0; i < total; i++) {
+    if (data[i * ch + 3] < 16) continue;
+    sr += data[i * ch];
+    sg += data[i * ch + 1];
+    sb += data[i * ch + 2];
+    opaque++;
+  }
+  if (!opaque) return true; // 整块透明 = 真空洞
+  const mr = sr / opaque, mg = sg / opaque, mb = sb / opaque;
+  let deviating = 0;
+  for (let i = 0; i < total; i++) {
+    if (data[i * ch + 3] < 16) continue; // 透明像素视为「没有内容」
+    const d = Math.max(
+      Math.abs(data[i * ch] - mr),
+      Math.abs(data[i * ch + 1] - mg),
+      Math.abs(data[i * ch + 2] - mb)
+    );
+    if (d > tolerance) deviating++;
+  }
+  return deviating / total <= noiseRatio;
 }
 
 /**
  * 纯合成规划（不碰 DB / 存储，便于单测）：验空白、算实测倍率与坐标、缩放切图。
  * scale 由调用方按「整板解码宽 / frame.width」传入。
+ * 传入 board 时额外做「该处已有内容」闸门：非空白区域不贴（避免重影）。
  */
 export async function buildCompositeLayers(
   boardWidth: number,
   boardHeight: number,
   scale: number,
-  slices: CompositeInput[]
+  slices: CompositeInput[],
+  board?: Buffer
 ): Promise<CompositePlan> {
-  const layers: { input: Buffer; left: number; top: number }[] = [];
+  const layers: { input: Buffer; left: number; top: number; name: string }[] = [];
   const blankNames: string[] = [];
+  const existingNames: string[] = [];
   const failedNames: string[] = [];
   for (const t of slices) {
     if (!hasVisiblePixels(t.buf)) {
@@ -117,10 +193,15 @@ export async function buildCompositeLayers(
     const w = Math.max(1, Math.round(t.width * scale));
     const h = Math.max(1, Math.round(t.height * scale));
     if (left >= boardWidth || top >= boardHeight || left + w <= 0 || top + h <= 0) continue;
+    // 内容闸门：整板图这块地方已经画着东西 → 贴回就是重影，跳过
+    if (board && !(await regionLooksPlain(board, left, top, w, h))) {
+      existingNames.push(t.name);
+      continue;
+    }
     const sized = await sharp(t.buf).resize(w, h, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer();
-    layers.push({ input: sized, left, top });
+    layers.push({ input: sized, left, top, name: t.name });
   }
-  return { layers, blankNames, failedNames };
+  return { layers, blankNames, existingNames, failedNames };
 }
 
 export interface OverlaySkipInfo {
@@ -259,8 +340,8 @@ export async function repairFrameThumb(
       x: t.x, y: t.y, width: t.width, height: t.height,
     });
   }
-  const { layers, blankNames } = await buildCompositeLayers(
-    boardMeta.width, boardMeta.height, scale, compositeInputs
+  const { layers, blankNames, existingNames } = await buildCompositeLayers(
+    boardMeta.width, boardMeta.height, scale, compositeInputs, boardBuf
   );
 
   const usable = layers.length;
@@ -272,12 +353,21 @@ export async function repairFrameThumb(
         reason: `全部 ${patch.length} 张可贴回切图均为全透明空白，已中止（需回 Figma 检查图层导出设置）`,
       };
     }
+    if (existingNames.length === patch.length) {
+      return {
+        frameId, frameName: frame.name, status: 'skipped', patched: 0, targets: targets.length,
+        existingSkipped: existingNames,
+        overlaySkipped: skippedNames.length ? skippedNames : undefined,
+        reason: `整板图这 ${patch.length} 处都已有内容，贴回只会造成图标/文字重影，已全部跳过（主图本身无需补洞）`,
+      };
+    }
     const reason = failedNames.length
       ? `目标切图全部读取失败：${failedNames.slice(0, 3).join('；')}`
       : '所有切图都在画板外，无需补洞';
     return {
       frameId, frameName: frame.name, status: 'skipped', patched: 0, targets: targets.length,
-      blankSkipped: blankNames.length, overlaySkipped: skippedNames.length ? skippedNames : undefined, reason,
+      blankSkipped: blankNames.length, existingSkipped: existingNames.length ? existingNames : undefined,
+      overlaySkipped: skippedNames.length ? skippedNames : undefined, reason,
     };
   }
 
@@ -296,10 +386,16 @@ export async function repairFrameThumb(
       frameId, frameName: frame.name, status: 'repaired',
       patched: layers.length, targets: targets.length,
       blankSkipped: blankNames.length,
+      existingSkipped: existingNames.length ? existingNames : undefined,
       overlaySkipped: skippedNames.length ? skippedNames : undefined,
-      reason: skippedNames.length
-        ? `已贴回 ${layers.length} 张；${skippedNames.length} 张因上层有遮挡跳过（保护画板显示）`
-        : undefined,
+      reason: [
+        skippedNames.length
+          ? `已贴回 ${layers.length} 张；${skippedNames.length} 张因上层有遮挡跳过（保护画板显示）`
+          : undefined,
+        existingNames.length
+          ? `${existingNames.length} 张因整板图该处已有内容跳过（避免图标/文字重影）`
+          : undefined,
+      ].filter(Boolean).join('；') || undefined,
     };
   } catch (err) {
     return { frameId, frameName: frame.name, status: 'failed', patched: 0, targets: targets.length, reason: `合成写入失败：${err instanceof Error ? err.message : String(err)}` };
