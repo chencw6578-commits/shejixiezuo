@@ -6,6 +6,7 @@ import { canvasBgStyle, useCanvasBg } from '../canvasBg';
 import CanvasBgPicker from '../components/CanvasBgPicker';
 import { metricToPx } from './textMetric';
 import { analyzeGradientPixels, gradientHexList, parseGradientCss, type GradientInfo } from './gradient';
+import { drillUp, paintsSomething, resolveClick } from './hitTest';
 import { Maximize, Minus, Plus } from '../components/icons';
 
 interface Props {
@@ -798,9 +799,37 @@ export default function Canvas({
         onMouseLeave={() => { if (frameEdgeHover) setFrameEdgeHover(false); }}
         onContextMenu={onContextMenu}
         onClick={(e) => {
-          // 吸管模式下，点击未被图层热区 / 评论钉点覆盖的画板空白与图片区域，同样取色
-          if (!eyedropper || dragMovedRef.current || spaceRef.current) return;
-          pickColor(e.clientX, e.clientY);
+          // 拖拽/空格平移后的 click 一律吞掉，避免拖完误选
+          if (dragMovedRef.current || spaceRef.current) return;
+          // 吸管模式下，点击任何位置都是取色，不选中
+          if (eyedropper) {
+            pickColor(e.clientX, e.clientY);
+            return;
+          }
+          // 命中统一在画板层算：DOM 逐 div 命中会被「全幅透明 Body frame」抢走，
+          // 顶部有切图的背景会因此永远点不到（见 viewer/hitTest.ts 顶部说明）
+          const ab = artboardRef.current;
+          if (!ab) return;
+          const rect = ab.getBoundingClientRect();
+          // 用实测缩放比（而不是 zoom 状态）换算坐标：外层若有额外 CSS 变换也不会偏
+          const k = frame.width > 0 ? rect.width / frame.width : zoom;
+          const px = (e.clientX - rect.left) / (k || 1);
+          const py = (e.clientY - rect.top) / (k || 1);
+          // ⌥(Alt)+点击 = 逐级上钻（查结构层 / 外层容器）；普通点击 = 命中即选中
+          const hit = e.altKey
+            ? drillUp(nodes, px, py, selectedId, nodeById)
+            : resolveClick(nodes, px, py, nodeById);
+          if (commentMode) {
+            if (hit) {
+              // 锚定到图层：钉在图层右上角
+              setDraft({ x: hit.x + hit.width, y: hit.y, nodeId: hit.node_id });
+              setDraftBody('');
+            } else {
+              openDraftAt(e.clientX, e.clientY);
+            }
+            return;
+          }
+          onSelect(hit ? hit.node_id : null);
         }}
       >
         {showImage && (
@@ -852,9 +881,12 @@ export default function Canvas({
           </div>
         )}
 
-        {/* 热区层：按数组顺序渲染，后渲染者在上层，天然符合 Figma z-order */}
+        {/* 热区层：只负责 hover 提示。按数组顺序渲染，后渲染者在上层，天然符合 Figma z-order。
+            透明结构层（Html → Body、Top Gradient Profile Header 这类无填充 frame）不进热区，
+            否则它们会盖住整块背景，hover 也停在「什么都没有」的层上。
+            点击不再由这里的 div 决定，统一走画板层的几何命中（见 hitTest.ts）。 */}
         <div className="hotzones" style={{ width: W, height: H }}>
-          {nodes.map((n) => (
+          {nodes.filter(paintsSomething).map((n) => (
             <div
               key={n.node_id}
               className="hotzone"
@@ -863,22 +895,6 @@ export default function Canvas({
               style={{ left: n.x * zoom, top: n.y * zoom, width: n.width * zoom, height: n.height * zoom }}
               onMouseEnter={() => onHover(n.node_id)}
               onMouseLeave={() => onHover(null)}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (dragMovedRef.current || spaceRef.current) return;
-                // 吸管模式：点图层 = 取色，不选中
-                if (eyedropper) {
-                  pickColor(e.clientX, e.clientY);
-                  return;
-                }
-                if (commentMode) {
-                  // 锚定到图层：钉在图层右上角
-                  setDraft({ x: n.x + n.width, y: n.y, nodeId: n.node_id });
-                  setDraftBody('');
-                } else {
-                  onSelect(n.node_id);
-                }
-              }}
             />
           ))}
         </div>
